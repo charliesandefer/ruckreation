@@ -4,6 +4,7 @@ import { openDatabase } from './db.ts';
 import { createApp } from './app.ts';
 import { loadPlacesConfig } from './places/config.ts';
 import { startScheduler } from './places/ingest.ts';
+import { loadFeedConfig, startFeedScheduler } from './events/feeds.ts';
 import { createEventsService, loadEventsConfig, startEventsScheduler } from './events/service.ts';
 import { createPlacesService } from './places/service.ts';
 
@@ -25,7 +26,10 @@ else if (!places.available) console.warn('[places] GOOGLE_PLACES_API_KEY is not 
 
 const events = createEventsService(db, loadEventsConfig());
 if (events.config.provider === 'fake') console.warn('[events] EVENTS_PROVIDER=fake: showing invented demo events, not Ticketmaster data');
-else if (!events.available) console.warn('[events] TICKETMASTER_API_KEY is not set: the Activities tab will show no events');
+
+const feedFile = resolve(root, process.env.EVENT_FEEDS_FILE ?? 'event-feeds.json');
+const { feeds, errors: feedErrors } = loadFeedConfig(feedFile);
+for (const e of feedErrors) console.warn(`[events] ${feedFile}: ${e}`);
 
 const app = createApp({
   db,
@@ -39,6 +43,7 @@ const app = createApp({
 
 if (places.available && config.schedulerEnabled) startScheduler(places);
 if (events.available && config.schedulerEnabled) startEventsScheduler(events);
+if (feeds.length && config.schedulerEnabled) startFeedScheduler(db, feeds);
 
 app.listen(port, () => {
   console.log(`Ruckreation API on http://localhost:${port} (${isProd ? 'production' : 'development'})`);

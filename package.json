@@ -13,6 +13,7 @@
     "build": "vite build",
     "start": "NODE_ENV=production node --env-file-if-exists=.env server/index.ts",
     "places": "node --env-file-if-exists=.env scripts/places.ts",
+    "events": "node --env-file-if-exists=.env scripts/events.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

@@ -271,17 +271,58 @@ New tables go in `server/migrations/002_*.sql`, and so on. Each file runs once, 
 - **Changing email or password, and deleting an account,** are not in Settings, because the brief listed only the onboarding fields plus the profile picture.
 - **Hosting.** Nothing is deployed. Any host that runs Node 24+ with a persistent disk works as-is (Fly.io, Render, Railway, a VPS). Serverless or ephemeral-disk hosts would need Postgres and object storage first.
 
-## Events (Stage 3): Ticketmaster
+## Events (Stage 3)
 
-Events come from the [Ticketmaster Discovery API](https://developer.ticketmaster.com/) (free key, default quota 5,000 calls/day and 5/s). Set `TICKETMASTER_API_KEY` in `.env`. Without it nothing breaks: the Events section just stays empty. `EVENTS_PROVIDER=fake` shows clearly-labelled invented events for local development.
+Events are dated records attached to an activity in an area. They come from three sources, all optional and none needing an account with anyone:
 
-**Which activities get events.** Only the ones that are ticketed things (`EVENT_ACTIVITIES` in `server/events/service.ts`): catch a game (Sports), stand-up comedy (Comedy), local theater (Theatre, Musical), symphony/chamber/jazz night (Classical, Jazz) and live music (Music). Hiking, restaurants, classes and so on have no ticketed listings, so they show none. An event that matches two queries stays with the first (the narrow Classical/Jazz query runs before broad Music).
+1. **Calendar feeds** (`.ics`/webcal) that venues publish, listed in `event-feeds.json`.
+2. **Hand-added events** from the `npm run events` command.
+3. **Ticketmaster**, dormant unless `TICKETMASTER_API_KEY` is set (see the end of this section).
 
-**When it fetches.** One request per event activity in a user's area, so 5 per area per refresh, at most once every 24 hours per area, 300 ms apart. It runs when a user with a stale area opens the Activities tab (in the background; the response doesn't wait) and from an hourly scheduler for areas used in the last 14 days (`PLACES_SCHEDULER=off` also disables it). Counted against `EVENTS_DAILY_REQUEST_CAP` (default 1,000), so even a bug stays far below the 5,000/day quota. A query that fails keeps its old events; events the source stops listing, and past events, are deleted.
+With none configured the Events section simply stays hidden. Nothing invented is ever shown (`EVENTS_PROVIDER=fake` is dev-only and labelled).
 
-**Stored per event:** Ticketmaster's id, title, start (and end if given), venue name and the Ticketmaster link. Events without an exact time, a link or that are cancelled are skipped. The UI labels them "via Ticketmaster" and links to the listing. Check Ticketmaster's current API terms before shipping publicly (attribution and storage rules).
+### Calendar feeds
 
-**Limits to know about**
-- "Live music at a small venue" gets all Music events within 25 miles, so arena concerts appear too; Ticketmaster doesn't expose venue size.
-- Events attach to an activity, not to a specific place, so `events.place_id` stays empty (the venue name is shown as text).
-- `event_attendance(event_id, user_id, status)` is reserved for Stage 4 RSVPs; the attendee count is a `COUNT` over it, so there is no counter to drift.
+`event-feeds.json` is a list of feeds. Each ties one public calendar to one activity in one area:
+
+```json
+[
+  {
+    "id": "cap-city-comedy",
+    "name": "Cap City Comedy Club",
+    "url": "https://example.com/calendar.ics",
+    "homepage": "https://example.com/",
+    "area": "austin-tx",
+    "activity": "stand-up-comedy-show",
+    "timezone": "America/Chicago"
+  }
+]
+```
+
+- `url`: the venue's `.ics` address (`webcal://` is fine). Many venue sites, Google Calendars ("Settings, Integrate calendar, public address in iCal format") and Meetup/Eventbrite organizer pages offer one. I did not ship any real feed addresses: finding and checking them is yours to do, and an unverified URL would be a guess.
+- `homepage`: used as the event's link when an event has no URL of its own.
+- `area`: an area key from `npm run places -- status`. `activity`: an id from `ACTIVITY_CATALOG.md` (the lowercase-dashed name, e.g. `bar-trivia-night`). The area must already be seeded and have that activity.
+- `timezone`: IANA zone, used for times the feed doesn't give a zone for.
+
+Run `npm run events -- import` to import now and see results, `npm run events -- feeds` for status. The server also imports each feed every 12 hours (not more often; failures retry after 15 minutes) unless `PLACES_SCHEDULER=off`. Each import replaces what that feed supplied before with its current upcoming events (next 60 days). If a download fails, the old events stay.
+
+What the reader understands (`server/events/ical.ts`): UTC, floating and TZID times (daylight-saving aware), folded lines, cancelled events, and repeating events that are DAILY, WEEKLY (with BYDAY), or MONTHLY on the same day, with INTERVAL, COUNT, UNTIL, EXDATE and edited single occurrences. **Not handled:** all-day events are skipped, and other repeat rules (like "second Tuesday") produce only their first occurrence rather than a guess. Feeds are capped at 5 MB, are fetched over http(s) only, and only from the addresses in your config file.
+
+### Adding events by hand
+
+```bash
+npm run events -- add --area austin-tx --activity bar-trivia-night --title "Trivia at Pint House" \
+  --starts "2027-01-20 19:30" --tz America/Chicago --url https://example.com/trivia --venue "Pint House"
+npm run events -- list --manual
+npm run events -- remove 12
+```
+
+`--starts` takes either an exact time with an offset (`2027-01-20T19:30:00-06:00`) or a local time plus `--tz`. A link is required. Only hand-added events can be removed with `remove`; feed events are managed by their feed. This is a command rather than a web page on purpose: the app has no admin accounts yet, and an admin page without them would let anyone add events.
+
+### How events are shown
+
+Upcoming only, soonest first, up to 10 per activity. Each shows its date, venue, and links out to its source page. `events.source` records where it came from: `manual`, `feed:<id>` or `ticketmaster`. `event_attendance(event_id, user_id, status)` is reserved for Stage 4 RSVPs; the attendee count is a `COUNT` over it, so there's no counter to drift. Past events are deleted whenever any source refreshes.
+
+### Ticketmaster (optional)
+
+Set `TICKETMASTER_API_KEY` to also pull ticketed events for five activities (games, comedy, theater, classical/jazz, live music): 5 requests per area at most once a day, capped at `EVENTS_DAILY_REQUEST_CAP` (default 1,000). It does nothing and logs nothing without a key. Ticketmaster events show "via Ticketmaster". Its category names are untested against the live API, and its terms on storing events should be read before relying on it.
