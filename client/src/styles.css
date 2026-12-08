@@ -607,3 +607,161 @@ input[aria-invalid='true'] {
 .avatar-name {
   font-size: 1.15rem;
 }
+
+/* Discover ----------------------------------------------------------- */
+.discover .remaining {
+  font-size: 0.85rem;
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  overflow: hidden;
+  box-shadow: 0 6px 24px rgb(31 77 58 / 0.1);
+  touch-action: pan-y;
+  user-select: none;
+  transition: transform 0.2s ease;
+}
+.card-photo {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  background: var(--brand-soft);
+}
+.card-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.card-photo-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--brand);
+  background: linear-gradient(135deg, var(--brand-soft), #cfe0d6);
+}
+.card-photo-fallback svg {
+  width: 56px;
+  height: 56px;
+  opacity: 0.6;
+}
+.badge-trending {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  background: var(--accent);
+  color: #3a2a00;
+  font-weight: 700;
+  font-size: 0.8rem;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+.stamp {
+  position: absolute;
+  top: 18px;
+  font-weight: 800;
+  font-size: 1.4rem;
+  padding: 2px 12px;
+  border: 3px solid;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 0.85);
+}
+.stamp-like {
+  right: 16px;
+  color: var(--ok);
+  transform: rotate(10deg);
+}
+.stamp-pass {
+  left: 16px;
+  color: var(--danger);
+  transform: rotate(-10deg);
+}
+.card-body {
+  padding: 16px 18px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.card-body h2 {
+  font-size: 1.3rem;
+}
+.facts {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.fact {
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 650;
+  font-size: 0.85rem;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+.card-desc {
+  line-height: 1.5;
+}
+.card-cats {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.card-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding: 12px 18px 18px;
+}
+.act {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 62px;
+  padding: 8px 0;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
+  font-size: 1.5rem;
+  line-height: 1.1;
+}
+.act small {
+  font-size: 0.75rem;
+  font-weight: 650;
+  color: var(--muted);
+}
+.act:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.act-pass {
+  color: var(--danger);
+}
+.act-done {
+  color: var(--brand);
+}
+.act-like {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+.act-like small {
+  color: rgb(255 255 255 / 0.85);
+}
+.empty-art.spin svg {
+  animation: spin 3s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .empty-art.spin svg {
+    animation: none;
+  }
+  .card {
+    transition: none;
+  }
+}

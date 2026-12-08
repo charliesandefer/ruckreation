@@ -62,7 +62,7 @@ test('sign up, onboard with a typed city, edit settings, log out and back in', a
 
   // Shell
   await expect(page).toHaveURL(/\/discover$/);
-  await expect(page.getByText('Near Austin, TX')).toBeVisible();
+  await expect(page.getByText('Near Austin, TX', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Activities' }).click();
   await expect(page.getByRole('heading', { name: 'No activities yet' })).toBeVisible();
   await page.getByRole('link', { name: 'Profile' }).click();
@@ -134,7 +134,7 @@ test('uses device location when permission is granted, and can switch to a city 
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('radio', { name: /^\$: / }).click();
   await page.getByRole('button', { name: 'Finish' }).click();
-  await expect(page.getByText('Near your current location')).toBeVisible();
+  await expect(page.getByText('Near Denver, CO', { exact: true })).toBeVisible();
 
   const me = await page.request.get('/api/auth/me').then((r) => r.json());
   expect(me.profile.location).toMatchObject({ mode: 'device', latitude: 39.7392, longitude: -104.9903 });
@@ -146,4 +146,85 @@ test('uses device location when permission is granted, and can switch to a city 
   await expect(page.locator('.location-current')).toContainText('Denver, CO');
   await page.getByRole('button', { name: 'Use my current location' }).click();
   await expect(page.locator('.location-current')).toContainText('Using this device’s location');
+});
+
+
+test.describe('Discover feed', () => {
+  async function onboardViaApi(page: Page) {
+    await signUp(page, email());
+    const put = (url: string, data: object) => page.request.put(url, { data });
+    expect((await put('/api/profile/location', { mode: 'city', city: 'Austin', state: 'TX' })).ok()).toBe(true);
+    expect((await page.request.patch('/api/profile', { data: { hasChildren: false, activityLevel: 'moderate', budgetLevel: 2 } })).ok()).toBe(true);
+    const cats = await page.request.get('/api/categories').then((r) => r.json());
+    expect((await put('/api/profile/preferences', { ratings: Object.fromEntries(cats.map((c: { slug: string }, i: number) => [c.slug, 2 + (i % 3)])) })).ok()).toBe(true);
+    expect((await page.request.post('/api/profile/onboarding/complete')).ok()).toBe(true);
+    await page.goto('/discover');
+  }
+  const cardTitle = (page: Page) => page.locator('.card h2');
+
+  test('shows one card at a time with photo, description, distance and price, and moves on after each action', async ({ page }) => {
+    await onboardViaApi(page);
+    await expect(cardTitle(page)).toBeVisible({ timeout: 30_000 }); // first visit fetches the area (fake provider)
+    await expect(page.locator('.card')).toHaveCount(1);
+
+    const card = page.locator('.card');
+    await expect(card.locator('.card-desc')).toContainText('is rated');
+    await expect(card.getByLabel(/miles away/)).toBeVisible();
+    await expect(card.getByLabel(/^Price \$/)).toBeVisible();
+    const photoLoaded = await card.locator('.card-photo img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0);
+    expect(photoLoaded).toBe(true);
+
+    const seen: string[] = [];
+    const actions = [
+      { name: 'Like', api: 'liked', done: 0 },
+      { name: 'Pass', api: 'passed', done: 0 },
+      { name: 'Already done this', api: 'liked', done: 1 },
+    ];
+    for (const a of actions) {
+      const title = (await cardTitle(page).textContent())!;
+      expect(seen).not.toContain(title);
+      seen.push(title);
+      await page.getByRole('button', { name: a.name, exact: true }).click();
+      await expect(cardTitle(page)).not.toHaveText(title);
+    }
+    // None of the three come back.
+    expect(new Set(seen).size).toBe(3);
+    await expect(page.getByText(/more after this/)).toBeVisible();
+  });
+
+  test('swiping right likes and swiping left passes', async ({ page }) => {
+    await onboardViaApi(page);
+    await expect(cardTitle(page)).toBeVisible({ timeout: 30_000 });
+    const before = await page.request.get('/api/feed').then((r) => r.json());
+
+    for (const dx of [160, -160]) {
+      const title = (await cardTitle(page).textContent())!;
+      const box = (await page.locator('.card-body').boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + 20;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx / 2, y, { steps: 4 });
+      await page.mouse.move(x + dx, y, { steps: 4 });
+      await page.mouse.up();
+      await expect(cardTitle(page)).not.toHaveText(title);
+    }
+    const after = await page.request.get('/api/feed').then((r) => r.json());
+    expect(after.remaining).toBe(before.remaining - 2);
+  });
+
+  test('the last card leads to a friendly empty state', async ({ page }) => {
+    await onboardViaApi(page);
+    await expect(cardTitle(page)).toBeVisible({ timeout: 30_000 });
+    // Answer everything but the last card through the API, then finish in the UI.
+    let state = await page.request.get('/api/feed').then((r) => r.json());
+    while (state.status === 'ready' && state.remaining > 1) {
+      state = await page.request.post(`/api/feed/${state.card.activityId}/respond`, { data: { action: 'pass' } }).then((r) => r.json());
+    }
+    await page.reload();
+    await expect(page.getByText('This is the last one for now')).toBeVisible();
+    await page.getByRole('button', { name: 'Like', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'You’re all caught up' })).toBeVisible();
+    await expect(page.locator('.card')).toHaveCount(0);
+  });
 });

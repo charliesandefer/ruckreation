@@ -11,17 +11,27 @@ import { profileRoutes } from './routes/profile.ts';
 import { ProfileError } from './profiles.ts';
 import { describeZodError } from './validation.ts';
 import { searchCities } from './cities.ts';
+import { FeedError } from './feed.ts';
+import { feedRoutes, placePhotoRoutes } from './routes/feed.ts';
+import { DEFAULT_CONFIG } from './places/config.ts';
+import { PlacesService } from './places/service.ts';
 import { CATEGORIES } from '../shared/constants.ts';
 
 export interface AppOptions {
   db: DB;
   uploadDir: string;
+  /** Google Places service; without it the feed reports "unavailable". */
+  places?: PlacesService;
+  /** Where proxied place photos are cached on disk. Never served directly. */
+  photoDir?: string;
   /** Built client to serve (production). Omit in dev, where Vite serves it. */
   clientDir?: string;
   secureCookies?: boolean;
 }
 
-export function createApp({ db, uploadDir, clientDir, secureCookies = false }: AppOptions) {
+export function createApp({ db, uploadDir, places, photoDir, clientDir, secureCookies = false }: AppOptions) {
+  const svc = places ?? new PlacesService(db, null, DEFAULT_CONFIG);
+  const photos = photoDir ?? join(uploadDir, '..', 'place-photos');
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -36,6 +46,8 @@ export function createApp({ db, uploadDir, clientDir, secureCookies = false }: A
 
   app.use('/api/auth', authRoutes(db, secureCookies));
   app.use('/api/profile', profileRoutes(db, uploadDir));
+  app.use('/api/feed', feedRoutes(svc));
+  app.use('/api/places', placePhotoRoutes(svc, photos));
   app.get('/api/categories', (_req, res) => {
     res.json(CATEGORIES);
   });
@@ -64,6 +76,8 @@ export function createApp({ db, uploadDir, clientDir, secureCookies = false }: A
       res.status(400).json(describeZodError(err));
     } else if (err instanceof ProfileError) {
       res.status(err.status).json({ error: err.message, fields: err.fields });
+    } else if (err instanceof FeedError) {
+      res.status(err.status).json({ error: err.message });
     } else if (err instanceof multer.MulterError) {
       const tooBig = err.code === 'LIMIT_FILE_SIZE';
       res.status(tooBig ? 413 : 400).json({ error: tooBig ? 'Profile pictures must be 5 MB or smaller' : err.message });

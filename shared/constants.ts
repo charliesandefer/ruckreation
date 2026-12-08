@@ -79,3 +79,28 @@ export interface CityResult {
   latitude: number;
   longitude: number;
 }
+
+// --- Discover feed ------------------------------------------------------------------------
+
+export type FeedAction = 'like' | 'pass' | 'done';
+
+export interface FeedCard {
+  activityId: number;
+  name: string;
+  /** Roughly two sentences: what the activity is, then the featured business. */
+  description: string;
+  categories: string[];
+  distanceMiles: number;
+  /** 1..4, shown as $..$$$$ */
+  priceLevel: number;
+  trending: boolean;
+  place: { name: string; rating: number | null; reviewCount: number };
+  /** Our own proxy URL, or null when Google has no photo for it. */
+  photoUrl: string | null;
+}
+
+export type FeedState =
+  | { status: 'ready'; card: FeedCard; remaining: number; area: string }
+  | { status: 'empty'; area: string }
+  | { status: 'preparing'; area: string }
+  | { status: 'unavailable'; reason: 'no-provider' | 'capacity' | 'failed' | 'no-location'; area?: string };

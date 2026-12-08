@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import type { CityResult } from '../shared/constants.ts';
+import { haversineKm } from './geo.ts';
 
 // US places from GeoNames (populated places > 1,000 people), via the `cities.json`
 // package (CC BY 4.0). Loaded on first use and kept in memory (~17k rows).
@@ -113,4 +114,27 @@ export function findCity(name: string, state: string): CityResult | null {
   const st = state.toUpperCase();
   const c = getIndex().find((x) => x.key === key && x.state === st);
   return c ? { name: c.name, state: c.state, latitude: c.latitude, longitude: c.longitude } : null;
+}
+
+/** A "major" city is one on the hand-picked large-city list above. */
+export const isMajorCity = (c: { name: string; state: string }) => MAJOR.has(`${c.name}|${c.state}`.toLowerCase());
+
+/**
+ * The city whose Places data should serve a location: the nearest major city within
+ * `majorWithinKm`, otherwise the nearest place of any size. Keeps one metro on one
+ * set of (billed) API calls instead of one per suburb.
+ */
+export function nearestCity(latitude: number, longitude: number, majorWithinKm = 40): CityResult & { distanceKm: number } {
+  let bestAny: (CityResult & { distanceKm: number }) | null = null;
+  let bestMajor: (CityResult & { distanceKm: number }) | null = null;
+  for (const c of getIndex()) {
+    // Cheap reject before the trig: ~1 degree of latitude is 111 km.
+    if (Math.abs(c.latitude - latitude) > 1.5 && bestAny && bestMajor) continue;
+    const d = haversineKm({ latitude, longitude }, c);
+    const hit = { name: c.name, state: c.state, latitude: c.latitude, longitude: c.longitude, distanceKm: d };
+    if (!bestAny || d < bestAny.distanceKm) bestAny = hit;
+    if (isMajorCity(c) && (!bestMajor || d < bestMajor.distanceKm)) bestMajor = hit;
+  }
+  if (bestMajor && bestMajor.distanceKm <= majorWithinKm) return bestMajor;
+  return bestAny!;
 }

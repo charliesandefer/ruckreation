@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CATEGORIES } from '../shared/constants.ts';
+import { seedCatalog } from './catalog.ts';
 
 const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'migrations');
 
@@ -16,6 +17,7 @@ export function openDatabase(file: string): DB {
   if (file !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
   migrate(db);
   seedCategories(db);
+  seedCatalog(db);
   return db;
 }
 

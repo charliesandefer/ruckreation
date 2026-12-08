@@ -1,4 +1,4 @@
-import type { CityResult, Me } from '../../shared/constants.ts';
+import type { CityResult, FeedAction, FeedState, Me } from '../../shared/constants.ts';
 
 export class ApiError extends Error {
   status: number;
@@ -57,6 +57,9 @@ export const api = {
     return request<Me>('POST', '/api/profile/avatar', fd);
   },
   removeAvatar: () => request<Me>('DELETE', '/api/profile/avatar'),
+  feed: () => request<FeedState>('GET', '/api/feed'),
+  respond: (activityId: number, action: FeedAction) =>
+    request<FeedState>('POST', `/api/feed/${activityId}/respond`, { action }),
   searchCities: (q: string) => request<CityResult[]>('GET', `/api/cities?q=${encodeURIComponent(q)}`),
 };
 

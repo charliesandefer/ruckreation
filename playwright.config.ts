@@ -27,6 +27,10 @@ export default defineConfig({
       PORT: String(PORT),
       DATABASE_FILE: join(dataDir, 'e2e.db'),
       UPLOAD_DIR: join(dataDir, 'uploads'),
+      PHOTO_CACHE_DIR: join(dataDir, 'place-photos'),
+      // Invented demo businesses, so browser tests never call Google.
+      PLACES_PROVIDER: 'fake',
+      PLACES_SCHEDULER: 'off',
     },
   },
 });
