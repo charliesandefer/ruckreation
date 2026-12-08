@@ -8,6 +8,7 @@ import { DiscoverPage } from './pages/DiscoverPage.tsx';
 import { ActivitiesPage } from './pages/ActivitiesPage.tsx';
 import { ActivityDetailPage } from './pages/ActivityDetailPage.tsx';
 import { EventPage } from './pages/EventPage.tsx';
+import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordPages.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
 import { CompassIcon, ListIcon, UserIcon } from './components/icons.tsx';
 
@@ -22,11 +23,14 @@ export function App() {
         <>
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/signup" element={<AuthPage mode="signup" />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </>
       ) : !me.profile.onboardingCompleted ? (
         <>
           <Route path="/onboarding" element={<OnboardingPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="*" element={<Navigate to="/onboarding" replace />} />
         </>
       ) : (
@@ -38,6 +42,7 @@ export function App() {
             <Route path="/events/:id" element={<EventPage />} />
             <Route path="/profile" element={<SettingsPage />} />
           </Route>
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="*" element={<Navigate to="/discover" replace />} />
         </>
       )}

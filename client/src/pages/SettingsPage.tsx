@@ -10,6 +10,7 @@ import {
   PreferenceRatings,
   type Household,
 } from '../components/fields.tsx';
+import { DeleteAccount } from '../components/DeleteAccount.tsx';
 import { LocationPicker } from '../components/LocationPicker.tsx';
 
 export function SettingsPage() {
@@ -88,6 +89,8 @@ export function SettingsPage() {
           Log out
         </button>
       </section>
+
+      <DeleteAccount />
     </div>
   );
 }

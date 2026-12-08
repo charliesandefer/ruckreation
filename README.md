@@ -220,6 +220,9 @@ e2e/                  Playwright browser tests
 | GET | `/api/cities?q=` | US city autocomplete |
 | GET | `/api/categories` | The category list |
 | GET | `/api/feed` | The user's next card, or `preparing` / `empty` / `unavailable` |
+| POST | `/api/auth/forgot` | `{ email }`. Always 202 with the same message. Mails a one-hour link if the account exists |
+| POST | `/api/auth/reset` | `{ token, password }`. Sets a new password once and signs the account out everywhere. 400 if the link is used, expired or unknown |
+| DELETE | `/api/auth/account` | `{ password }`. Permanently deletes the account and all its data. 403 on a wrong password |
 | GET | `/api/activities` | `{ saved, completed }`: each item has places (with distance and link), upcoming events and the user's review |
 | POST | `/api/activities/:id/complete` | Saved to Completed. Optional `{ rating: 1-5, wouldRepeat: boolean, public: boolean }`. 409 if passed, 404 if never saved |
 | PATCH | `/api/activities/:id/review` | Set or change `rating`, `wouldRepeat` and/or `public` on a completed activity (409 if not completed) |
@@ -367,3 +370,20 @@ Set `TICKETMASTER_API_KEY` to also pull ticketed events for five activities (gam
 - A minimum number of ratings before the community average appears (see above).
 - An "interested" state (the column exists).
 - Letting attendance be hidden per event: one more column and checkbox.
+
+## Password reset, account deletion and attempt limits
+
+**Email.** Reset links go out by SMTP. Set `SMTP_URL` (an `smtp://` or `smtps://` URL from any provider: SES, Postmark, Mailgun, a Gmail app password), `MAIL_FROM` and `APP_URL`. Without `SMTP_URL`, development prints the email (with the link) to the server console, so you can try the flow locally; production sends nothing and logs an error, while the page still answers normally. No email service is chosen for you, and none is required for anything except resets.
+
+**Reset flow.** "Forgot password?" on the login page, then an email with a link to `/reset-password?token=...`. Design points:
+- The answer never reveals whether an email has an account (same response, nothing sent for unknown addresses).
+- The link comes from `APP_URL`, not the request, so a forged Host header can't point it elsewhere.
+- Only a SHA-256 of the token is stored. Links last 1 hour, work once, and a newer link cancels older ones. At most 3 per account per hour.
+- A successful reset signs the account out on every device and mails a "your password was changed" notice.
+- The page removes the token from the address bar immediately, and the server sends `Referrer-Policy: no-referrer`.
+
+**Deleting an account.** Profile tab, "Delete my account", confirm with the password. Everything cascades from the user row: profile, preferences, saved/completed activities and ratings, event attendance, sessions, reset links, and the profile picture file. Other people's data is untouched; this person's public ratings and "going" disappear from community averages and attendee lists (tested). There is no grace period or undo. The only things not deleted are anonymous: the shared business data and events, which belong to no one.
+
+**Attempt limits.** Per client address, in memory (reset by a restart, not shared between servers): 20 sign-ins per 15 minutes, 20 sign-ups, 5 reset requests, 10 reset submissions and 10 deletion attempts per hour. Over the limit gets a 429 with `Retry-After`. Behind a proxy the app trusts one hop (`trust proxy`), so make sure your proxy sets the forwarded address, or everyone looks like one client. `AUTH_RATE_LIMIT=off` disables them (tests).
+
+**Not built:** email verification at sign-up, changing your password while signed in, changing your email, and data export.

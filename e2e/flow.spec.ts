@@ -367,3 +367,64 @@ test.describe('Social: public ratings and event attendance', () => {
     await blair.dispose();
   });
 });
+
+test.describe('Password reset and account deletion', () => {
+  test('forgot-password shows the same confirmation, and a bad reset link explains itself', async ({ page }) => {
+    await page.goto('/login');
+    await page.getByRole('link', { name: 'Forgot password?' }).click();
+    await expect(page).toHaveURL(/\/forgot-password$/);
+    await page.getByLabel('Email').fill('nobody@example.com');
+    await page.getByRole('button', { name: 'Send reset link' }).click();
+    await expect(page.getByRole('status')).toContainText('If that email has an account');
+
+    await page.goto('/reset-password');
+    await expect(page.getByRole('heading', { name: 'This link isn’t valid' })).toBeVisible();
+
+    await page.goto('/reset-password?token=' + 'x'.repeat(43));
+    await expect(page).toHaveURL(/\/reset-password$/); // the token is taken out of the address bar
+    await page.getByLabel('New password', { exact: true }).fill('short');
+    await page.getByLabel('Confirm new password').fill('short');
+    await page.getByRole('button', { name: 'Change password' }).click();
+    await expect(page.getByRole('alert')).toContainText('at least');
+    await page.getByLabel('New password', { exact: true }).fill('a long enough pass');
+    await page.getByLabel('Confirm new password').fill('a long enough pass');
+    await page.getByRole('button', { name: 'Change password' }).click();
+    await expect(page.getByRole('alert')).toContainText('invalid or has expired');
+
+    // The success screen (the server's side is covered by unit tests, since e2e has no inbox).
+    await page.route('**/api/auth/reset', (route) => route.fulfill({ status: 204 }));
+    await page.getByRole('button', { name: 'Change password' }).click();
+    await expect(page.getByRole('heading', { name: 'Password changed' })).toBeVisible();
+    await page.getByRole('link', { name: 'Log in' }).click();
+    await expect(page).toHaveURL(/\/login$/);
+  });
+
+  test('deleting your account asks for the password, signs you out, and the login stops working', async ({ page, context }) => {
+    await context.clearPermissions();
+    const address = email();
+    await signUp(page, address);
+    await page.request.put('/api/profile/location', { data: { mode: 'city', city: 'Austin', state: 'TX' } });
+    // Finish onboarding through the API so the Profile tab is reachable.
+    const cats = await page.request.get('/api/categories').then((r) => r.json());
+    await page.request.patch('/api/profile', { data: { hasChildren: false, activityLevel: 'moderate', budgetLevel: 2 } });
+    await page.request.put('/api/profile/preferences', { data: { ratings: Object.fromEntries(cats.map((c: { slug: string }) => [c.slug, 3])) } });
+    await page.request.post('/api/profile/onboarding/complete');
+    await page.goto('/profile');
+
+    await page.getByRole('button', { name: 'Delete my account…' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('your ratings, including any shown to other users')).toBeVisible();
+    await dialog.getByLabel('Enter your password to confirm').fill('wrong-password');
+    await dialog.getByRole('button', { name: 'Delete everything' }).click();
+    await expect(dialog.getByRole('alert')).toContainText('isn’t right');
+
+    await dialog.getByLabel('Enter your password to confirm').fill('trail-mix-42');
+    await dialog.getByRole('button', { name: 'Delete everything' }).click();
+    await expect(page).toHaveURL(/\/login$/);
+
+    await page.getByLabel('Email').fill(address);
+    await page.getByLabel('Password').fill('trail-mix-42');
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByRole('alert')).toContainText('Wrong email or password');
+  });
+});

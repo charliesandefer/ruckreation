@@ -4,12 +4,29 @@ import { transaction } from '../db.ts';
 import { getDummyHash, hashPassword, verifyPassword } from '../passwords.ts';
 import { clearSessionCookie, createSession, deleteSession, requireAuth, SESSION_COOKIE, setSessionCookie } from '../sessions.ts';
 import { createProfile, getMe } from '../profiles.ts';
-import { loginBody, signupBody } from '../validation.ts';
+import { loginBody, signupBody, forgotBody, resetBody, deleteAccountBody } from '../validation.ts';
+import { deleteAccount, requestPasswordReset, resetPassword } from '../accounts.ts';
+import type { Mailer } from '../mailer.ts';
+import { rateLimit, type AuthLimits } from '../rateLimit.ts';
 
-export function authRoutes(db: DB, secureCookies: boolean) {
+export interface AuthRouteOptions {
+  uploadDir: string;
+  mailer?: Mailer | null;
+  /** Public address of the app, used in reset links. */
+  appUrl?: string | null;
+  /** Per-address attempt limits; omit for none (tests). */
+  limits?: AuthLimits;
+  now?: () => Date;
+}
+
+export function authRoutes(db: DB, secureCookies: boolean, opts: AuthRouteOptions) {
   const r = Router();
+  const limits = opts.limits ?? {};
+  const now = opts.now ?? (() => new Date());
+  const mailer = opts.mailer ?? null;
+  const appUrl = opts.appUrl ?? null;
 
-  r.post('/signup', async (req, res) => {
+  r.post('/signup', rateLimit(limits.signup), async (req, res) => {
     const body = signupBody.parse(req.body);
     const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(body.email);
     if (existing) {
@@ -38,7 +55,7 @@ export function authRoutes(db: DB, secureCookies: boolean) {
     res.status(201).json(getMe(db, userId));
   });
 
-  r.post('/login', async (req, res) => {
+  r.post('/login', rateLimit(limits.login), async (req, res) => {
     const body = loginBody.parse(req.body);
     const user = db.prepare('SELECT id, password_hash FROM users WHERE email = ?').get(body.email) as
       | { id: number; password_hash: string }
@@ -56,6 +73,27 @@ export function authRoutes(db: DB, secureCookies: boolean) {
   r.post('/logout', (req, res) => {
     const token = req.cookies?.[SESSION_COOKIE];
     if (typeof token === 'string' && token) deleteSession(db, token);
+    clearSessionCookie(res, secureCookies);
+    res.status(204).end();
+  });
+
+  // Always answers the same way, whether or not the email has an account.
+  r.post('/forgot', rateLimit(limits.forgot), (req, res) => {
+    const { email } = forgotBody.parse(req.body);
+    const sending = requestPasswordReset(db, email, { mailer, appUrl, now: now() });
+    sending?.catch((e) => console.error('[auth] could not send the reset email:', (e as Error).message));
+    res.status(202).json({ message: 'If that email has an account, a reset link is on its way. It expires in 1 hour.' });
+  });
+
+  r.post('/reset', rateLimit(limits.reset), async (req, res) => {
+    const { token, password } = resetBody.parse(req.body);
+    await resetPassword(db, token, password, { mailer, now: now() });
+    res.status(204).end();
+  });
+
+  r.delete('/account', requireAuth, rateLimit(limits.deleteAccount, (req) => `user:${req.userId}`), async (req, res) => {
+    const { password } = deleteAccountBody.parse(req.body);
+    await deleteAccount(db, req.userId!, password, opts.uploadDir);
     clearSessionCookie(res, secureCookies);
     res.status(204).end();
   });

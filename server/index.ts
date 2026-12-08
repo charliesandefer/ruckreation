@@ -5,6 +5,8 @@ import { createApp } from './app.ts';
 import { loadPlacesConfig } from './places/config.ts';
 import { startScheduler } from './places/ingest.ts';
 import { loadFeedConfig, startFeedScheduler } from './events/feeds.ts';
+import { createMailer } from './mailer.ts';
+import { DEFAULT_AUTH_LIMITS } from './rateLimit.ts';
 import { createEventsService, loadEventsConfig, startEventsScheduler } from './events/service.ts';
 import { createPlacesService } from './places/service.ts';
 
@@ -31,6 +33,11 @@ const feedFile = resolve(root, process.env.EVENT_FEEDS_FILE ?? 'event-feeds.json
 const { feeds, errors: feedErrors } = loadFeedConfig(feedFile);
 for (const e of feedErrors) console.warn(`[events] ${feedFile}: ${e}`);
 
+const mailer = createMailer();
+const appUrl = process.env.APP_URL?.trim() || (isProd ? null : `http://localhost:${process.env.CLIENT_PORT ?? 5173}`);
+if (!mailer) console.warn('[auth] SMTP_URL is not set: password reset emails cannot be sent');
+else if (!appUrl) console.warn('[auth] APP_URL is not set: password reset emails cannot be sent');
+
 const app = createApp({
   db,
   uploadDir,
@@ -39,6 +46,9 @@ const app = createApp({
   photoDir,
   clientDir: isProd ? join(root, 'dist/client') : undefined,
   secureCookies,
+  mailer,
+  appUrl,
+  authLimits: process.env.AUTH_RATE_LIMIT === 'off' ? undefined : DEFAULT_AUTH_LIMITS,
 });
 
 if (places.available && config.schedulerEnabled) startScheduler(places);

@@ -31,6 +31,8 @@ export default defineConfig({
       // Invented demo businesses, so browser tests never call Google.
       PLACES_PROVIDER: 'fake',
       PLACES_SCHEDULER: 'off',
+      AUTH_RATE_LIMIT: 'off', // many sign-ups from one address
+
       // Invented demo events (labelled as such), so event attendance can be tried without a source.
       EVENTS_PROVIDER: 'fake',
       EVENTS_REQUEST_SPACING_MS: '0',

@@ -6,6 +6,8 @@ import { openDatabase, type DB } from '../server/db.ts';
 import { createApp } from '../server/app.ts';
 import { DEFAULT_CONFIG, type PlacesConfig } from '../server/places/config.ts';
 import { PlacesService } from '../server/places/service.ts';
+import type { Mailer } from '../server/mailer.ts';
+import type { AuthLimits } from '../server/rateLimit.ts';
 import type { PlacesClient } from '../server/places/types.ts';
 import { CATEGORIES } from '../shared/constants.ts';
 
@@ -24,6 +26,9 @@ export interface MakeAppOptions {
   client?: PlacesClient | null;
   config?: Partial<PlacesConfig>;
   now?: Date;
+  mailer?: Mailer | null;
+  appUrl?: string | null;
+  authLimits?: AuthLimits;
 }
 
 /** A fresh app on an in-memory database and throwaway upload/photo folders. */
@@ -33,7 +38,7 @@ export function makeApp(opts: MakeAppOptions = {}): TestContext {
   const photoDir = mkdtempSync(join(tmpdir(), 'ruck-photos-'));
   let now = opts.now ?? new Date('2026-12-08T12:00:00Z');
   const places = new PlacesService(db, opts.client ?? null, { ...DEFAULT_CONFIG, ...opts.config }, () => now);
-  const app = createApp({ db, uploadDir, photoDir, places });
+  const app = createApp({ db, uploadDir, photoDir, places, mailer: opts.mailer, appUrl: opts.appUrl, authLimits: opts.authLimits });
   return {
     db,
     app,

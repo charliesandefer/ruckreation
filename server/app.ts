@@ -16,6 +16,9 @@ import { feedRoutes, placePhotoRoutes } from './routes/feed.ts';
 import { activityRoutes } from './routes/activities.ts';
 import { eventRoutes } from './routes/events.ts';
 import { DEFAULT_CONFIG } from './places/config.ts';
+import { AuthError } from './accounts.ts';
+import type { Mailer } from './mailer.ts';
+import type { AuthLimits } from './rateLimit.ts';
 import { PlacesService } from './places/service.ts';
 import type { EventsService } from './events/service.ts';
 import { CATEGORIES } from '../shared/constants.ts';
@@ -32,9 +35,15 @@ export interface AppOptions {
   /** Built client to serve (production). Omit in dev, where Vite serves it. */
   clientDir?: string;
   secureCookies?: boolean;
+  /** Sends password reset emails. Null/omitted: reset links can't be sent. */
+  mailer?: Mailer | null;
+  /** Public address of the app, used in reset links (never read from the request). */
+  appUrl?: string | null;
+  /** Sign-in/reset attempt limits per address. Omit for none. */
+  authLimits?: AuthLimits;
 }
 
-export function createApp({ db, uploadDir, places, events, photoDir, clientDir, secureCookies = false }: AppOptions) {
+export function createApp({ db, uploadDir, places, events, photoDir, clientDir, secureCookies = false, mailer, appUrl, authLimits }: AppOptions) {
   const svc = places ?? new PlacesService(db, null, DEFAULT_CONFIG);
   const photos = photoDir ?? join(uploadDir, '..', 'place-photos');
   const app = express();
@@ -45,11 +54,13 @@ export function createApp({ db, uploadDir, places, events, photoDir, clientDir, 
   app.use(cookieParser());
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    // Reset links carry a secret in the address; don't pass it on to anything the page loads or links to.
+    res.setHeader('Referrer-Policy', 'no-referrer');
     next();
   });
   app.use(sessionMiddleware(db, secureCookies));
 
-  app.use('/api/auth', authRoutes(db, secureCookies));
+  app.use('/api/auth', authRoutes(db, secureCookies, { uploadDir, mailer, appUrl, limits: authLimits, now: () => svc.now() }));
   app.use('/api/profile', profileRoutes(db, uploadDir));
   app.use('/api/feed', feedRoutes(svc));
   app.use('/api/activities', activityRoutes(svc, events));
@@ -82,6 +93,8 @@ export function createApp({ db, uploadDir, places, events, photoDir, clientDir, 
     if (err instanceof ZodError) {
       res.status(400).json(describeZodError(err));
     } else if (err instanceof ProfileError) {
+      res.status(err.status).json({ error: err.message, fields: err.fields });
+    } else if (err instanceof AuthError) {
       res.status(err.status).json({ error: err.message, fields: err.fields });
     } else if (err instanceof FeedError) {
       res.status(err.status).json({ error: err.message });

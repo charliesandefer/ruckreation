@@ -86,6 +86,11 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
             onChange={(e) => setPassword(e.target.value)}
             aria-invalid={!!fields.password}
           />
+          {!signup && (
+            <p className="hint">
+              <Link to="/forgot-password">Forgot password?</Link>
+            </p>
+          )}
           {signup && !fields.password && <p className="hint">At least {PASSWORD_MIN} characters.</p>}
           {fields.password && <p className="field-error">{fields.password}</p>}
         </div>
