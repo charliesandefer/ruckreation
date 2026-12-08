@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, request as pwRequest, test, type Page } from '@playwright/test';
 import { CATEGORIES } from '../shared/constants.ts';
 
 const PNG_1PX = Buffer.from(
@@ -249,8 +249,9 @@ test.describe('Discover feed', () => {
     await expect(page.getByRole('tab', { name: /^Saved \(1\)/ })).toBeVisible();
     const saved = page.getByRole('article', { name: liked });
     await expect(saved).toBeVisible();
-    await expect(saved.getByRole('link').first()).toHaveAttribute('href', /^https?:\/\//); // real business link
-    await expect(saved.getByRole('link').first()).toHaveAttribute('target', '_blank');
+    const businessLink = saved.getByLabel('Places').getByRole('link').first();
+    await expect(businessLink).toHaveAttribute('href', /^https?:\/\//); // real business link
+    await expect(businessLink).toHaveAttribute('target', '_blank');
 
     // Mark complete -> rating prompt -> save.
     await saved.getByRole('button', { name: 'Mark complete' }).click();
@@ -277,5 +278,92 @@ test.describe('Discover feed', () => {
     await page.reload();
     await page.getByRole('tab', { name: /^Completed/ }).click();
     await expect(page.getByRole('article', { name: liked }).getByText('Would try again: Yes')).toBeVisible();
+  });
+});
+
+test.describe('Social: public ratings and event attendance', () => {
+  const PASSWORD = 'trail-mix-42';
+
+  async function setUpProfile(api: { put: Function; patch: Function; post: Function; get: Function }) {
+    const cats = await api.get('/api/categories').then((r: { json: () => Promise<{ slug: string }[]> }) => r.json());
+    await api.put('/api/profile/location', { data: { mode: 'city', city: 'Austin', state: 'TX' } });
+    await api.patch('/api/profile', { data: { hasChildren: false, activityLevel: 'moderate', budgetLevel: 2 } });
+    await api.put('/api/profile/preferences', { data: { ratings: Object.fromEntries(cats.map((c: { slug: string }, i: number) => [c.slug, 2 + (i % 3)])) } });
+    await api.post('/api/profile/onboarding/complete');
+  }
+
+  test('a private rating disappears for others; attending shows on the event, the card and un-doing removes it', async ({ page, baseURL }) => {
+    // Robin (in the UI) and Blair (through the API) share Austin.
+    await signUp(page, email());
+    await setUpProfile(page.request);
+    await page.goto('/discover');
+    await expect(page.locator('.card h2')).toBeVisible({ timeout: 30_000 });
+
+    // Visiting Activities pulls in the (demo) events; find an activity that has some.
+    await page.request.get('/api/activities');
+    let eventActivity = 0;
+    let eventId = 0;
+    await expect
+      .poll(
+        async () => {
+          for (let id = 1; id <= 44; id++) {
+            const d = await page.request.get(`/api/activities/${id}`).then((r) => r.json());
+            if (d.events?.length) {
+              eventActivity = id;
+              eventId = d.events[0].id;
+              return true;
+            }
+          }
+          return false;
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+
+    const blair = await pwRequest.newContext({ baseURL });
+    expect((await blair.post('/api/auth/signup', { data: { email: email(), password: PASSWORD, displayName: 'Blair' } })).ok()).toBe(true);
+    await setUpProfile(blair);
+    await blair.post(`/api/feed/${eventActivity}/respond`, { data: { action: 'like' } });
+    await blair.post(`/api/activities/${eventActivity}/complete`, { data: { rating: 5, wouldRepeat: true } });
+
+    // Public by default: Robin sees Blair's rating, labelled separately from Google's.
+    await page.goto(`/activities/${eventActivity}`);
+    await expect(page.getByText('Ruckreation users:')).toBeVisible();
+    await expect(page.getByText('5.0★ (1 rating)')).toBeVisible();
+    await expect(page.getByText('Google:')).toBeVisible();
+    await expect(page.getByLabel('What other people said').getByText('Blair')).toBeVisible();
+
+    // Blair hides it: gone from the aggregate and the list.
+    await blair.patch(`/api/activities/${eventActivity}/review`, { data: { public: false } });
+    await page.reload();
+    await expect(page.getByText('no ratings yet')).toBeVisible();
+    await expect(page.getByText('Blair')).toHaveCount(0);
+
+    // Event page: declare, see yourself listed, un-declare.
+    await page.getByRole('link', { name: /Demo .* event/ }).first().click();
+    await expect(page.getByText('No one has said they’re going yet')).toBeVisible();
+    await page.getByRole('button', { name: 'I’m going' }).click();
+    await expect(page.getByRole('heading', { name: '1 planning to attend' })).toBeVisible();
+    await expect(page.getByText('Robin (you)')).toBeVisible();
+    await page.getByRole('button', { name: /Cancel/ }).click();
+    await expect(page.getByText('No one has said they’re going yet')).toBeVisible();
+
+    // Discover card bar: absent at zero, present once Blair declares.
+    // Skip cards (through the API) until the event activity is the one on screen.
+    for (let i = 0; i < 60; i++) {
+      const f = await page.request.get('/api/feed').then((r) => r.json());
+      if (f.status !== 'ready' || f.card.activityId === eventActivity) break;
+      await page.request.post(`/api/feed/${f.card.activityId}/respond`, { data: { action: 'pass' } });
+    }
+    await page.goto('/discover');
+    await expect(page.locator('.card h2')).toBeVisible();
+    await expect(page.locator('.attend-bar')).toHaveCount(0);
+    await blair.put(`/api/events/${eventId}/attendance`);
+    await page.reload();
+    await expect(page.locator('.attend-bar')).toContainText('1 person planning to attend');
+    await blair.delete(`/api/events/${eventId}/attendance`);
+    await page.reload();
+    await expect(page.locator('.attend-bar')).toHaveCount(0);
+    await blair.dispose();
   });
 });

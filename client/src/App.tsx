@@ -6,6 +6,8 @@ import { AuthPage } from './pages/AuthPage.tsx';
 import { OnboardingPage } from './pages/OnboardingPage.tsx';
 import { DiscoverPage } from './pages/DiscoverPage.tsx';
 import { ActivitiesPage } from './pages/ActivitiesPage.tsx';
+import { ActivityDetailPage } from './pages/ActivityDetailPage.tsx';
+import { EventPage } from './pages/EventPage.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
 import { CompassIcon, ListIcon, UserIcon } from './components/icons.tsx';
 
@@ -32,6 +34,8 @@ export function App() {
           <Route element={<TabShell />}>
             <Route path="/discover" element={<DiscoverPage />} />
             <Route path="/activities" element={<ActivitiesPage />} />
+            <Route path="/activities/:id" element={<ActivityDetailPage />} />
+            <Route path="/events/:id" element={<EventPage />} />
             <Route path="/profile" element={<SettingsPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/discover" replace />} />

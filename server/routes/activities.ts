@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { activityDetail } from '../social.ts';
 import { completeActivity, listActivities, setReview } from '../activities.ts';
 import type { EventsService } from '../events/service.ts';
 import { areaForLocation } from '../places/areas.ts';
@@ -11,6 +12,7 @@ const reviewBody = z
   .object({
     rating: z.number().int().min(1, 'Rating is 1 to 5 stars').max(5, 'Rating is 1 to 5 stars').optional(),
     wouldRepeat: z.boolean().optional(),
+    public: z.boolean().optional(),
   })
   .strict();
 
@@ -29,6 +31,16 @@ export function activityRoutes(svc: PlacesService, events?: EventsService) {
     const loc = events?.available ? getProfile(db, req.userId!).location : null;
     if (events && loc) events.refreshIfStale(areaForLocation(db, loc.latitude, loc.longitude, svc.config.searchRadiusM));
     res.set('Cache-Control', 'no-store').json(listActivities(db, req.userId!, svc.now()));
+  });
+
+  // One activity with Google's numbers, the community's public ratings, and its events.
+  r.get('/:id', (req, res) => {
+    const id = idOf(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Bad activity id' });
+      return;
+    }
+    res.set('Cache-Control', 'no-store').json(activityDetail(db, req.userId!, id, svc.now()));
   });
 
   // Saved -> Completed, optionally with a review in the same call.

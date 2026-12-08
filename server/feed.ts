@@ -1,4 +1,5 @@
 import type { FeedCard, FeedState } from '../shared/constants.ts';
+import { attendanceBar } from './social.ts';
 import { CATEGORIES } from '../shared/constants.ts';
 import type { DB } from './db.ts';
 import { kmToMiles } from './geo.ts';
@@ -110,7 +111,7 @@ const locality = (address: string | null) => {
   return parts.length >= 3 ? parts[parts.length - 3] : null;
 };
 
-function buildCard(db: DB, r: Ranked): FeedCard {
+function buildCard(db: DB, r: Ranked, now: Date): FeedCard {
   const c = r.candidate as NamedCandidate;
   const place = db
     .prepare('SELECT name, address, rating, review_count FROM places WHERE id = ?')
@@ -141,6 +142,7 @@ function buildCard(db: DB, r: Ranked): FeedCard {
     trending: c.trending,
     place: { name: place.name, rating: place.rating, reviewCount: place.review_count },
     photoUrl: photoRow ? `/api/places/${photoRow.id}/photo` : null,
+    attendance: attendanceBar(db, c.activityId, now),
   };
 }
 
@@ -178,7 +180,7 @@ export function getFeed(svc: PlacesService, userId: number): FeedState {
 
   const ranked = rankForUser(svc, userId, area.id);
   if (!ranked.length) return { status: 'empty', area: areaName };
-  return { status: 'ready', card: buildCard(db, ranked[0]), remaining: ranked.length, area: areaName };
+  return { status: 'ready', card: buildCard(db, ranked[0], svc.now()), remaining: ranked.length, area: areaName };
 }
 
 export class FeedError extends Error {

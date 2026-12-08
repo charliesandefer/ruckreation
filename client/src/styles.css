@@ -796,3 +796,27 @@ input[aria-invalid='true'] {
 .star:focus-visible { outline: 2px solid var(--brand); border-radius: 6px; }
 .rate-q { margin: 14px 0 8px !important; font-weight: 600; }
 .rate-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+
+/* --- Social (Stage 4) --- */
+.back { align-self: flex-start; margin-bottom: 8px; }
+.detail-photo { border-radius: var(--radius); overflow: hidden; aspect-ratio: 16 / 9; background: var(--brand-soft); margin-bottom: 12px; }
+.detail-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.detail-page .panel, .event-page .panel { margin-top: 14px; align-items: stretch; }
+.detail-page .panel h2, .event-page .panel h2 { margin: 0 0 6px; font-size: 1.05rem; }
+.rating-line { margin: 4px 0; }
+.my-review { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rate-public { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; font-size: 0.92rem; cursor: pointer; }
+.rate-public.inline { margin: 0 0 0 auto; }
+.rate-public small { display: block; }
+.people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.reviews li { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.review-bits { display: flex; flex-direction: column; align-items: flex-end; }
+.user-chip { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.chip-avatar { width: 32px; height: 32px; border-radius: 50%; overflow: hidden; background: var(--brand-soft); color: var(--brand); display: grid; place-items: center; font-weight: 700; font-size: 0.8rem; flex: none; }
+.chip-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.chip-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attend-bar { display: block; margin: 0 0 8px; padding: 8px 12px; border-radius: 10px; background: var(--brand-soft); color: var(--brand); font-weight: 700; font-size: 0.9rem; text-decoration: none; }
+.attend-bar small { font-weight: 500; color: var(--muted); }
+.card-details { display: inline-block; margin-top: 4px; color: var(--brand); font-weight: 600; font-size: 0.9rem; }
+.act-item h2 a { color: inherit; text-decoration: none; }
+.act-item h2 a:hover { text-decoration: underline; }

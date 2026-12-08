@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ActivitiesResponse, ActivityItem } from '../../../shared/constants.ts';
 import { api } from '../api.ts';
@@ -83,6 +84,7 @@ export function ActivitiesPage() {
           title={rating.completing ? 'Nice! How was it?' : 'Your rating'}
           initialRating={rating.completing ? null : rating.item.rating}
           initialWouldRepeat={rating.completing ? null : rating.item.wouldRepeat}
+          initialPublic={rating.completing ? true : rating.item.reviewPublic}
           onSave={async (review) => {
             const next = rating.completing
               ? await api.completeActivity(rating.item.activityId, review)
@@ -125,7 +127,9 @@ function ActivityRow({ item, onComplete, onRate }: { item: ActivityItem; onCompl
           </div>
         )}
         <div>
-          <h2>{item.name}</h2>
+          <h2>
+            <Link to={`/activities/${item.activityId}`}>{item.name}</Link>
+          </h2>
           <p className="muted small">
             {PRICE[item.priceLevel]} · {item.categories.join(' · ')}
           </p>
@@ -145,6 +149,8 @@ function ActivityRow({ item, onComplete, onRate }: { item: ActivityItem; onCompl
                 {item.rating !== null ? <Stars value={item.rating} /> : <span className="muted">No star rating</span>}
                 <span className="again">
                   {item.wouldRepeat === null ? 'Try again? Not answered' : item.wouldRepeat ? 'Would try again: Yes' : 'Would try again: No'}
+                  {' · '}
+                  {item.reviewPublic ? 'Visible to others' : 'Private'}
                 </span>
               </div>
               <button type="button" className="btn btn-ghost btn-sm" onClick={onRate}>
@@ -184,18 +190,13 @@ function ActivityRow({ item, onComplete, onRate }: { item: ActivityItem; onCompl
           <ul className="places">
             {item.events.map((e) => (
               <li key={e.id}>
-                {e.sourceUrl ? (
-                  <a href={e.sourceUrl} target="_blank" rel="noopener noreferrer">
-                    {e.title}
-                  </a>
-                ) : (
-                  <span>{e.title}</span>
-                )}
+                <Link to={`/events/${e.id}`}>{e.title}</Link>
                 <span className="muted small">
                   {when(e.startsAt)}
                   {e.venueName ? ` · ${e.venueName}` : ''}
                   {e.source === 'ticketmaster' ? ' · via Ticketmaster' : ''}
-                  {e.attendeeCount > 0 ? ` · ${e.attendeeCount} going` : ''}
+                  {e.attendeeCount > 0 ? ` · ${e.attendeeCount} planning to attend` : ''}
+                  {e.attending ? ' · you’re going' : ''}
                 </span>
               </li>
             ))}

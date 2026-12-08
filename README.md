@@ -2,10 +2,18 @@
 
 Ruckreation matches you to local activities, restaurants and recreation, one card at a time.
 
-**Stage 1 (done):** accounts, onboarding, and the app shell with a working Profile/Settings tab.
-**Stages 1-2:** accounts, onboarding, real local businesses from Google Places, a ranking algorithm, and the swipeable Discover feed.
+## What v1 ships with
 
-**Stage 3 (this stage):** the Activities tab (Saved and Completed), star ratings with a "would you try something like this again?" answer that feed back into Discover's ranking, and the event schema. No event data source is connected yet; see "Events" below.
+Four stages, all built and tested:
+
+1. **Accounts and onboarding.** Email and password sign-up (scrypt hashes, server-side sessions), a short onboarding (location from the device or a typed US city, household and activity level, budget, and a 0-5 rating of 12 interest categories), and a Profile tab to change all of it plus a profile picture.
+2. **Discover.** A swipeable feed of one activity card at a time, ranked per user from real businesses near them (Google Places, cached server-side, key never reaches the browser). Ranking blends the user's category interests, review-weighted quality, distance, budget fit, what they've liked and rated, and trending. Like, pass, or "already done it".
+3. **Activities.** Saved and Completed lists. Completing an activity (or marking "done it" on Discover) prompts for 1-5 stars and "would you try something like this again?", both editable later and both feeding the ranking. Each item lists the real businesses (with a link) and upcoming events. Events come from public calendar feeds, hand-added events, or optionally Ticketmaster (see "Events").
+4. **Social, kept small.** Ratings are public by default with a per-rating privacy switch, and each activity has a detail page with a Ruckreation community rating, shown separately from Google's. Users can say they're going to an event; the event page lists who's going (name and picture), and Discover cards show "N people planning to attend" when someone has.
+
+**Deliberately not in v1:** following or friends, activity feeds, notifications, comments or messages, profile pages, browsing all ratings or all attendees outside a specific activity or event, an admin UI (events are added with `npm run events`), and any production hosting setup.
+
+**Still yours to decide before launch:** Google's terms on caching Places content (see "Google's terms"), Ticketmaster's terms if you turn it on, finding real calendar feed URLs, and hosting and HTTPS (set `SECURE_COOKIES=true` behind HTTPS).
 
 ## Stack, and why
 
@@ -213,8 +221,12 @@ e2e/                  Playwright browser tests
 | GET | `/api/categories` | The category list |
 | GET | `/api/feed` | The user's next card, or `preparing` / `empty` / `unavailable` |
 | GET | `/api/activities` | `{ saved, completed }`: each item has places (with distance and link), upcoming events and the user's review |
-| POST | `/api/activities/:id/complete` | Saved to Completed. Optional `{ rating: 1-5, wouldRepeat: boolean }`. 409 if passed, 404 if never saved |
-| PATCH | `/api/activities/:id/review` | Set or change `rating` and/or `wouldRepeat` on a completed activity (409 if not completed) |
+| POST | `/api/activities/:id/complete` | Saved to Completed. Optional `{ rating: 1-5, wouldRepeat: boolean, public: boolean }`. 409 if passed, 404 if never saved |
+| PATCH | `/api/activities/:id/review` | Set or change `rating`, `wouldRepeat` and/or `public` on a completed activity (409 if not completed) |
+| GET | `/api/activities/:id` | Activity detail: Google's rating, the community rating and public reviews (other users only), the viewer's own review, places, events |
+| GET | `/api/events/:id` | An event with its attendee count and attendees (id, display name, picture) |
+| PUT | `/api/events/:id/attendance` | "I'm going". Idempotent. 409 for events that already happened |
+| DELETE | `/api/events/:id/attendance` | Un-declare. Always allowed |
 | POST | `/api/feed/:activityId/respond` | `{ action: 'like' \| 'pass' \| 'done' }`. Returns the next feed state. |
 | GET | `/api/places/:id/photo` | Proxied, disk-cached place photo (sign-in required) |
 
@@ -326,3 +338,32 @@ Upcoming only, soonest first, up to 10 per activity. Each shows its date, venue,
 ### Ticketmaster (optional)
 
 Set `TICKETMASTER_API_KEY` to also pull ticketed events for five activities (games, comedy, theater, classical/jazz, live music): 5 requests per area at most once a day, capped at `EVENTS_DAILY_REQUEST_CAP` (default 1,000). It does nothing and logs nothing without a key. Ticketmaster events show "via Ticketmaster". Its category names are untested against the live API, and its terms on storing events should be read before relying on it.
+
+## Social (Stage 4)
+
+**Public ratings.** A review (stars and/or "would try again") on a completed activity is visible to other signed-in users by default. The checkbox in the rating prompt, or the one on the activity page, makes it private; it can be flipped back at any time. Private reviews still shape that user's own recommendations. A single SQL condition (`VISIBLE` in `server/social.ts`) decides what counts as visible, and both the community aggregate and the list of reviews use it, so they can't disagree. `tests/social.test.ts` checks that a private review is missing from both.
+
+**What other users can see about a person:** display name and profile picture, and nothing else (no email, location, preferences or history). `PublicUser` in `shared/constants.ts` is the only shape returned for another user. Profile pictures live at unguessable `/uploads/avatars/...` addresses (as since Stage 1), which are only ever handed out on a public review or attendee list.
+
+**Community rating.** On the activity page: "Ruckreation users: 4.3★ (12 ratings)" next to "Google: 4.6★ (N reviews at the top places)", with a note that they are different things. It is the mean of other users' public star ratings for that activity in that area (your own rating is excluded and shown separately), plus the share who would try it again.
+
+**Event attendance.** `PUT/DELETE /api/events/:id/attendance`. Public by default and not behind a toggle, as the brief asked. The event page (`/events/:id`) lists up to 100 attendees (you first) and the full count. Past events can't be joined but can always be left.
+
+**Discover bar.** A card shows "N people planning to attend" when one of its activity's upcoming events has attendees; with several, the one with the most people. Nothing is rendered for zero.
+
+### Decisions the brief didn't cover
+
+- **Existing reviews became public.** Anything rated during Stage 3 testing defaults to public, because "public by default" applies to all reviews. There is no real user data yet; if there were, I'd have asked first.
+- **Ratings are per activity in an area, not per catalog template.** "Sunset kayak paddle" in Austin and in Denver are separate activities with separate community ratings, since they rest on different businesses.
+- **No minimum count.** One public rating is shown as "(1 rating)". With a small user base that makes a single person's rating identifiable by name; a threshold (say, 3 before showing an average) is a one-line change if you'd rather.
+- **Any signed-in user can open any activity's page**, not only ones in their area. Activity data isn't private.
+- **Attendance is "going" only.** The schema also allows "interested"; nothing uses it.
+- **The Discover card links to the activity page** ("Details and ratings"), and the attendance bar links to the event, so people can reach both without a new discovery surface.
+- **The bar counts everyone**, including you.
+
+### Nearly free, not built (say the word)
+
+- Per-person profile pages: needs a page per user and a decision about what's on it.
+- A minimum number of ratings before the community average appears (see above).
+- An "interested" state (the column exists).
+- Letting attendance be hidden per event: one more column and checkbox.

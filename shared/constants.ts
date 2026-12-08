@@ -97,6 +97,8 @@ export interface FeedCard {
   place: { name: string; rating: number | null; reviewCount: number };
   /** Our own proxy URL, or null when Google has no photo for it. */
   photoUrl: string | null;
+  /** The upcoming event with the most people planning to attend; null when nobody is. */
+  attendance: { eventId: number; eventTitle: string; startsAt: string; count: number } | null;
 }
 
 export type FeedState =
@@ -127,8 +129,10 @@ export interface ActivityEvent {
   venueName: string | null;
   source: string;
   sourceUrl: string;
-  /** People who said they're going. Always 0 until Stage 4 lets users RSVP. */
+  /** People who said they're going. */
   attendeeCount: number;
+  /** Whether the signed-in user is one of them. */
+  attending: boolean;
 }
 
 export interface ActivityItem {
@@ -144,6 +148,8 @@ export interface ActivityItem {
   /** Completed activities only. null = not rated yet. */
   rating: number | null;
   wouldRepeat: boolean | null;
+  /** Whether other users can see this review. Defaults to true. */
+  reviewPublic: boolean;
   places: ActivityPlace[];
   events: ActivityEvent[];
 }
@@ -151,4 +157,54 @@ export interface ActivityItem {
 export interface ActivitiesResponse {
   saved: ActivityItem[];
   completed: ActivityItem[];
+}
+
+// --- Social (Stage 4) ---------------------------------------------------------------------
+
+/** All another user ever sees of someone: never an email or location. */
+export interface PublicUser {
+  id: number;
+  displayName: string;
+  avatarUrl: string | null;
+}
+
+export interface CommunityRating {
+  /** Mean of other users' public star ratings, 1 decimal; null with no ratings. */
+  average: number | null;
+  count: number;
+  /** Share (0-100) of public "would try again" answers that were yes; null with none. */
+  wouldRepeatPercent: number | null;
+}
+
+export interface PublicReview {
+  user: PublicUser;
+  rating: number | null;
+  wouldRepeat: boolean | null;
+  reviewedAt: string | null;
+}
+
+export interface ActivityDetail {
+  activityId: number;
+  name: string;
+  blurb: string | null;
+  categories: string[];
+  priceLevel: number;
+  photoUrl: string | null;
+  /** Google's numbers for the best places behind this activity. Not the same thing as `community`. */
+  google: { rating: number; reviewCount: number } | null;
+  /** Other Ruckreation users' public ratings (the viewer's own are excluded). */
+  community: CommunityRating;
+  reviews: PublicReview[];
+  /** The viewer's own relationship to the activity, or null if they haven't saved it. */
+  mine: { completed: boolean; rating: number | null; wouldRepeat: boolean | null; public: boolean } | null;
+  places: ActivityPlace[];
+  events: ActivityEvent[];
+}
+
+export interface EventView extends ActivityEvent {
+  activityId: number;
+  activityName: string;
+  past: boolean;
+  /** Up to 100 of the people going, the viewer first. `attendeeCount` is the full number. */
+  attendees: PublicUser[];
 }

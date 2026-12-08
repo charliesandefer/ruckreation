@@ -14,6 +14,7 @@ import { searchCities } from './cities.ts';
 import { FeedError } from './feed.ts';
 import { feedRoutes, placePhotoRoutes } from './routes/feed.ts';
 import { activityRoutes } from './routes/activities.ts';
+import { eventRoutes } from './routes/events.ts';
 import { DEFAULT_CONFIG } from './places/config.ts';
 import { PlacesService } from './places/service.ts';
 import type { EventsService } from './events/service.ts';
@@ -52,6 +53,7 @@ export function createApp({ db, uploadDir, places, events, photoDir, clientDir, 
   app.use('/api/profile', profileRoutes(db, uploadDir));
   app.use('/api/feed', feedRoutes(svc));
   app.use('/api/activities', activityRoutes(svc, events));
+  app.use('/api/events', eventRoutes(svc));
   app.use('/api/places', placePhotoRoutes(svc, photos));
   app.get('/api/categories', (_req, res) => {
     res.json(CATEGORIES);

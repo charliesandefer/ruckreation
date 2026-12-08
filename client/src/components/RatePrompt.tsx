@@ -6,16 +6,18 @@ interface Props {
   title?: string;
   initialRating?: number | null;
   initialWouldRepeat?: boolean | null;
+  initialPublic?: boolean;
   /** Throw to show an error and keep the dialog open. */
   onSave: (review: ReviewBody) => Promise<void>;
   onClose: () => void;
 }
 
 /** Stars + "would you try something like this again?", as a modal. Both answers are optional. */
-export function RatePrompt({ name, title = 'Rate this activity', initialRating = null, initialWouldRepeat = null, onSave, onClose }: Props) {
+export function RatePrompt({ name, title = 'Rate this activity', initialRating = null, initialWouldRepeat = null, initialPublic = true, onSave, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [stars, setStars] = useState<number | null>(initialRating);
   const [again, setAgain] = useState<boolean | null>(initialWouldRepeat);
+  const [isPublic, setIsPublic] = useState(initialPublic);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -24,13 +26,14 @@ export function RatePrompt({ name, title = 'Rate this activity', initialRating =
     if (d && !d.open) d.showModal();
   }, []);
 
-  const changed = stars !== initialRating || again !== initialWouldRepeat;
+  const changed = stars !== initialRating || again !== initialWouldRepeat || isPublic !== initialPublic;
   const editing = initialRating !== null || initialWouldRepeat !== null;
 
   async function save() {
     const review: ReviewBody = {};
     if (stars !== null && stars !== initialRating) review.rating = stars;
     if (again !== null && again !== initialWouldRepeat) review.wouldRepeat = again;
+    if (isPublic !== initialPublic) review.public = isPublic;
     setBusy(true);
     setError(null);
     try {
@@ -73,12 +76,20 @@ export function RatePrompt({ name, title = 'Rate this activity', initialRating =
         </button>
       </div>
 
+      <label className="rate-public">
+        <input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} />
+        <span>
+          Show my rating to other users
+          <small className="muted"> (name and picture only; you can change this any time)</small>
+        </span>
+      </label>
+
       {error && <p className="error" role="alert">{error}</p>}
       <div className="rate-actions">
         <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
           {editing ? 'Cancel' : 'Skip'}
         </button>
-        <button type="button" className="btn btn-primary" onClick={save} disabled={busy || !changed || (stars === null && again === null)}>
+        <button type="button" className="btn btn-primary" onClick={save} disabled={busy || !changed || (stars === null && again === null && isPublic === initialPublic)}>
           {busy ? 'Saving…' : 'Save'}
         </button>
       </div>

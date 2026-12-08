@@ -10,6 +10,8 @@ const CATEGORY_NAME = new Map<string, string>(CATEGORIES.map((c) => [c.slug, c.n
 export interface ReviewInput {
   rating?: number;
   wouldRepeat?: boolean;
+  /** Show this review to other users (default true). */
+  public?: boolean;
 }
 
 interface ResponseRow {
@@ -23,12 +25,13 @@ interface ResponseRow {
   completed_at: string | null;
   rating: number | null;
   would_repeat: number | null;
+  review_public: number;
 }
 
 export const mapsUrlFor = (name: string, googlePlaceId: string) =>
   `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name)}&query_place_id=${encodeURIComponent(googlePlaceId)}`;
 
-function placesFor(db: DB, activityId: number, origin: { latitude: number; longitude: number } | null): ActivityPlace[] {
+export function placesFor(db: DB, activityId: number, origin: { latitude: number; longitude: number } | null): ActivityPlace[] {
   const rows = db
     .prepare(
       `SELECT p.id, p.google_place_id, p.name, p.latitude, p.longitude, p.rating, p.review_count, p.website_url
@@ -62,14 +65,15 @@ function placesFor(db: DB, activityId: number, origin: { latitude: number; longi
 }
 
 /** Upcoming events only. Empty until an event source is connected. */
-function eventsFor(db: DB, activityId: number, now: Date): ActivityEvent[] {
+export function eventsFor(db: DB, activityId: number, now: Date, userId: number): ActivityEvent[] {
   const rows = db
     .prepare(
       `SELECT e.id, e.title, e.starts_at, e.ends_at, e.venue_name, e.source, e.source_url,
-              (SELECT COUNT(*) FROM event_attendance a WHERE a.event_id = e.id AND a.status = 'going') AS going
+              (SELECT COUNT(*) FROM event_attendance a WHERE a.event_id = e.id AND a.status = 'going') AS going,
+              EXISTS (SELECT 1 FROM event_attendance a WHERE a.event_id = e.id AND a.user_id = ? AND a.status = 'going') AS mine
        FROM events e WHERE e.activity_id = ? AND e.starts_at >= ? ORDER BY e.starts_at LIMIT 10`,
     )
-    .all(activityId, now.toISOString()) as {
+    .all(userId, activityId, now.toISOString()) as {
     id: number;
     title: string;
     starts_at: string;
@@ -78,6 +82,7 @@ function eventsFor(db: DB, activityId: number, now: Date): ActivityEvent[] {
     source: string;
     source_url: string;
     going: number;
+    mine: number;
   }[];
   return rows.map((e) => ({
     id: e.id,
@@ -88,6 +93,7 @@ function eventsFor(db: DB, activityId: number, now: Date): ActivityEvent[] {
     source: e.source,
     sourceUrl: e.source_url,
     attendeeCount: e.going,
+    attending: e.mine === 1,
   }));
 }
 
@@ -97,7 +103,7 @@ export function listActivities(db: DB, userId: number, now: Date): ActivitiesRes
   const rows = db
     .prepare(
       `SELECT r.activity_id, r.template_id, t.name, t.blurb, t.cost_level, r.responded_at, r.completed,
-              r.completed_at, r.rating, r.would_repeat
+              r.completed_at, r.rating, r.would_repeat, r.review_public
        FROM user_activity_responses r
        JOIN activities a ON a.id = r.activity_id
        JOIN activity_templates t ON t.id = r.template_id
@@ -132,8 +138,9 @@ export function listActivities(db: DB, userId: number, now: Date): ActivitiesRes
       completedAt: r.completed ? (r.completed_at ?? r.responded_at) : null,
       rating: r.completed ? r.rating : null,
       wouldRepeat: r.completed && r.would_repeat != null ? r.would_repeat === 1 : null,
+      reviewPublic: r.review_public === 1,
       places: placesFor(db, r.activity_id, origin),
-      events: eventsFor(db, r.activity_id, now),
+      events: eventsFor(db, r.activity_id, now, userId),
     };
     (r.completed ? out.completed : out.saved).push(item);
   }
@@ -149,6 +156,10 @@ function getOwnResponse(db: DB, userId: number, activityId: number) {
 function applyReview(db: DB, userId: number, activityId: number, review: ReviewInput, now: Date) {
   const sets: string[] = [];
   const args: (string | number)[] = [];
+  if (review.public !== undefined) {
+    sets.push('review_public = ?');
+    args.push(review.public ? 1 : 0);
+  }
   if (review.rating !== undefined) {
     sets.push('rating = ?');
     args.push(review.rating);
@@ -190,6 +201,6 @@ export function setReview(db: DB, userId: number, activityId: number, review: Re
   const row = getOwnResponse(db, userId, activityId);
   if (!row) throw new FeedError('No such activity', 404);
   if (!row.completed) throw new FeedError('Mark this activity complete before reviewing it', 409);
-  if (review.rating === undefined && review.wouldRepeat === undefined) throw new FeedError('Nothing to update');
+  if (review.rating === undefined && review.wouldRepeat === undefined && review.public === undefined) throw new FeedError('Nothing to update');
   applyReview(db, userId, activityId, review, now);
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { Link } from 'react-router';
 import type { FeedAction, FeedCard, FeedState } from '../../../shared/constants.ts';
 import { api } from '../api.ts';
 import { CompassIcon } from '../components/icons.tsx';
@@ -125,7 +126,7 @@ function ActivityCard({ card, busy, onAct }: { card: FeedCard; busy: boolean; on
   const start = useRef<number | null>(null);
 
   const down = (e: PointerEvent) => {
-    if ((e.target as HTMLElement).closest('button')) return;
+    if ((e.target as HTMLElement).closest('button, a')) return;
     start.current = e.clientX;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
@@ -179,8 +180,17 @@ function ActivityCard({ card, busy, onAct }: { card: FeedCard; busy: boolean; on
             </span>
           )}
         </div>
+        {card.attendance && (
+          <Link className="attend-bar" to={`/events/${card.attendance.eventId}`}>
+            {card.attendance.count} {card.attendance.count === 1 ? 'person' : 'people'} planning to attend
+            <small> {card.attendance.eventTitle}</small>
+          </Link>
+        )}
         <p className="card-desc">{card.description}</p>
         <p className="card-cats">{card.categories.join(' · ')}</p>
+        <Link className="card-details" to={`/activities/${card.activityId}`}>
+          Details and ratings
+        </Link>
       </div>
       <div className="card-actions">
         <button type="button" className="act act-pass" onClick={() => onAct('pass')} disabled={busy} aria-label="Pass">
