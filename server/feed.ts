@@ -78,17 +78,30 @@ export function loadCandidates(db: DB, areaId: number, userId: number): NamedCan
   }));
 }
 
-/** Likes, passes and "done"s as ranking evidence. (Stage 3 adds `rating` signals here.) */
+/**
+ * Everything the user has told us, as ranking evidence:
+ *   passed -> pass | liked (saved) -> like | completed, not reviewed -> done
+ *   completed with stars and/or a "would try again" answer -> rating (replaces `done`)
+ * This is what closes the loop: reviews written on the Activities tab change Discover's order.
+ */
 export function loadSignals(db: DB, userId: number): Signal[] {
   const cats = categoriesByTemplate(db);
   const rows = db
-    .prepare('SELECT template_id, response, completed FROM user_activity_responses WHERE user_id = ?')
-    .all(userId) as { template_id: string; response: 'liked' | 'passed'; completed: number }[];
-  return rows.map((r) => ({
-    templateId: r.template_id,
-    categories: cats.get(r.template_id) ?? [],
-    kind: r.response === 'passed' ? 'pass' : r.completed ? 'done' : 'like',
-  }));
+    .prepare('SELECT template_id, response, completed, rating, would_repeat FROM user_activity_responses WHERE user_id = ?')
+    .all(userId) as {
+    template_id: string;
+    response: 'liked' | 'passed';
+    completed: number;
+    rating: number | null;
+    would_repeat: number | null;
+  }[];
+  return rows.map((r): Signal => {
+    const base = { templateId: r.template_id, categories: cats.get(r.template_id) ?? [] };
+    if (r.response === 'passed') return { ...base, kind: 'pass' };
+    if (!r.completed) return { ...base, kind: 'like' };
+    if (r.rating == null && r.would_repeat == null) return { ...base, kind: 'done' };
+    return { ...base, kind: 'rating', value: r.rating, wouldRepeat: r.would_repeat == null ? null : r.would_repeat === 1 };
+  });
 }
 
 const locality = (address: string | null) => {
@@ -131,6 +144,23 @@ function buildCard(db: DB, r: Ranked): FeedCard {
   };
 }
 
+/** The user's ranked, still-unseen activities in an area (best first). */
+export function rankForUser(svc: PlacesService, userId: number, areaId: number): Ranked[] {
+  const profile = getProfile(svc.db, userId);
+  if (!profile.location) return [];
+  return rank(
+    loadCandidates(svc.db, areaId, userId),
+    {
+      latitude: profile.location.latitude,
+      longitude: profile.location.longitude,
+      budgetLevel: profile.budgetLevel,
+      preferences: profile.preferences,
+    },
+    loadSignals(svc.db, userId),
+    { maxDistanceKm: svc.config.feedMaxDistanceKm },
+  );
+}
+
 /** The user's next card (or why there isn't one). */
 export function getFeed(svc: PlacesService, userId: number): FeedState {
   const { db } = svc;
@@ -146,12 +176,7 @@ export function getFeed(svc: PlacesService, userId: number): FeedState {
   if (ensured.status === 'preparing') return { status: 'preparing', area: areaName };
   if (ensured.status === 'unavailable') return { status: 'unavailable', reason: ensured.reason, area: areaName };
 
-  const ranked = rank(
-    loadCandidates(db, area.id, userId),
-    { latitude, longitude, budgetLevel: profile.budgetLevel, preferences: profile.preferences },
-    loadSignals(db, userId),
-    { maxDistanceKm: svc.config.feedMaxDistanceKm },
-  );
+  const ranked = rankForUser(svc, userId, area.id);
   if (!ranked.length) return { status: 'empty', area: areaName };
   return { status: 'ready', card: buildCard(db, ranked[0]), remaining: ranked.length, area: areaName };
 }
@@ -174,7 +199,8 @@ export function respond(db: DB, userId: number, activityId: number, action: 'lik
     | undefined;
   if (!act) throw new FeedError('No such activity', 404);
   db.prepare(
-    `INSERT INTO user_activity_responses (user_id, activity_id, template_id, response, completed)
-     VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, activity_id) DO NOTHING`,
-  ).run(userId, activityId, act.template_id, action === 'pass' ? 'passed' : 'liked', action === 'done' ? 1 : 0);
+    `INSERT INTO user_activity_responses (user_id, activity_id, template_id, response, completed, completed_at)
+     VALUES (?, ?, ?, ?, ?, CASE WHEN ? = 1 THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END)
+     ON CONFLICT(user_id, activity_id) DO NOTHING`,
+  ).run(userId, activityId, act.template_id, action === 'pass' ? 'passed' : 'liked', action === 'done' ? 1 : 0, action === 'done' ? 1 : 0);
 }

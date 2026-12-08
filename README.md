@@ -3,7 +3,9 @@
 Ruckreation matches you to local activities, restaurants and recreation, one card at a time.
 
 **Stage 1 (done):** accounts, onboarding, and the app shell with a working Profile/Settings tab.
-**Stage 2 (this stage):** real local businesses from Google Places, a ranking algorithm, and the swipeable Discover feed. The Activities tab is still a placeholder until Stage 3.
+**Stages 1-2:** accounts, onboarding, real local businesses from Google Places, a ranking algorithm, and the swipeable Discover feed.
+
+**Stage 3 (this stage):** the Activities tab (Saved and Completed), star ratings with a "would you try something like this again?" answer that feed back into Discover's ranking, and the event schema. No event data source is connected yet; see "Events" below.
 
 ## Stack, and why
 
@@ -143,7 +145,7 @@ To try the whole app with no key: `PLACES_PROVIDER=fake npm run dev`.
 - **"Not for me" filter:** an activity is hidden if every one of its categories was rated 0, unless the user's likes show real interest in one of them (net two likes or more).
 - **Never resurfaced:** liked, passed and "done" activities are excluded in the query.
 
-**Stage 3 extension point:** `Signal` in `ranking.ts` already has a `rating` kind (stars 1-5, 3 = neutral). When ratings exist, emit a `rating` signal instead of the `done` signal for that activity, in `loadSignals` (`server/feed.ts`). Nothing else changes.
+**Reviews feed the ranking (Stage 3).** A completed activity with a rating and/or a would-try-again answer emits one `rating` signal (replacing the plain `done` signal). Its weight is `(stars + repeat) x 2`, where `stars = clamp((rating - 3) / 2, -1, 1)` (3 stars is neutral; unrated counts as +0.625) and `repeat` is +0.5 for yes and -0.75 for no. Examples: 5 stars + yes = +3, 3 stars + no = -1.5, 1 star + no = -3.5 (a like is +1, a pass -1). The weight goes to every category of the activity and to its template, so a great experience lifts similar activities and a bad one pushes them down. Editing a review changes the next feed immediately, since signals are recomputed from the database on every request. `tests/activities.test.ts` proves this end to end.
 
 ### Cost and quota
 
@@ -210,6 +212,9 @@ e2e/                  Playwright browser tests
 | GET | `/api/cities?q=` | US city autocomplete |
 | GET | `/api/categories` | The category list |
 | GET | `/api/feed` | The user's next card, or `preparing` / `empty` / `unavailable` |
+| GET | `/api/activities` | `{ saved, completed }`: each item has places (with distance and link), upcoming events and the user's review |
+| POST | `/api/activities/:id/complete` | Saved to Completed. Optional `{ rating: 1-5, wouldRepeat: boolean }`. 409 if passed, 404 if never saved |
+| PATCH | `/api/activities/:id/review` | Set or change `rating` and/or `wouldRepeat` on a completed activity (409 if not completed) |
 | POST | `/api/feed/:activityId/respond` | `{ action: 'like' \| 'pass' \| 'done' }`. Returns the next feed state. |
 | GET | `/api/places/:id/photo` | Proxied, disk-cached place photo (sign-in required) |
 
@@ -242,7 +247,11 @@ New tables go in `server/migrations/002_*.sql`, and so on. Each file runs once, 
 - **Activity = template x city.** One card per activity, featuring the best nearby business for it. Different users in the same city can see different businesses on the same card.
 - **Weights and defaults are judgment calls** (listed above and in `ranking.ts`); `ranking.test.ts` pins their intended behavior, so retuning them is safe. The max distance (40 km) is a constant for now; settings can drive it later.
 - **A pass is permanent**, like a like: the activity never comes back for that user in that city.
-- **"Done" counts as a slightly stronger like** for learning, until Stage 3 supplies star ratings.
+- **"Done" with no review counts as a slightly stronger like** (+1.25) until the user rates it.
+- **One table.** Saved = liked and not completed; Completed = `completed = 1`. Discover's "Done it" lands in Completed and opens the same rating prompt; skipping it leaves the item unrated, with an "Add rating" button.
+- **Both review answers are optional** and can be given or changed separately later.
+- **Place links:** the business's own website when Google returned one (`websiteUri`, same billing tier as the fields already fetched, filled in at the next refresh or re-seed), otherwise its Google Maps page.
+- **Events are upcoming only**, up to 10 per activity, and the section is hidden when there are none.
 - **Edge cases:** if a user is farther than the max distance from every business, they see the empty state. A user in a very rural area snaps to the nearest town, which may be thin.
 - **The feed is computed per request** (about 44 candidates, microseconds) rather than precomputed, so it always reflects the latest likes, passes and refreshes.
 - **`ACTIVITY_CATALOG.md` is the source of truth.** It is read at startup; a bad row (unknown category, bad cost) stops the server with a clear error. Templates removed from the file are deactivated, not deleted.
@@ -261,3 +270,18 @@ New tables go in `server/migrations/002_*.sql`, and so on. Each file runs once, 
 - **Security scope for v1.** CSRF protection relies on `SameSite=Lax` cookies plus JSON bodies, and there's no separate CSRF token. Login gives the same generic error and roughly the same timing whether or not the account exists. There is **no rate limiting** on login or signup yet; add it before a public launch. As the brief allowed, there's no email verification or password reset.
 - **Changing email or password, and deleting an account,** are not in Settings, because the brief listed only the onboarding fields plus the profile picture.
 - **Hosting.** Nothing is deployed. Any host that runs Node 24+ with a persistent disk works as-is (Fly.io, Render, Railway, a VPS). Serverless or ephemeral-disk hosts would need Postgres and object storage first.
+
+## Events (Stage 3): Ticketmaster
+
+Events come from the [Ticketmaster Discovery API](https://developer.ticketmaster.com/) (free key, default quota 5,000 calls/day and 5/s). Set `TICKETMASTER_API_KEY` in `.env`. Without it nothing breaks: the Events section just stays empty. `EVENTS_PROVIDER=fake` shows clearly-labelled invented events for local development.
+
+**Which activities get events.** Only the ones that are ticketed things (`EVENT_ACTIVITIES` in `server/events/service.ts`): catch a game (Sports), stand-up comedy (Comedy), local theater (Theatre, Musical), symphony/chamber/jazz night (Classical, Jazz) and live music (Music). Hiking, restaurants, classes and so on have no ticketed listings, so they show none. An event that matches two queries stays with the first (the narrow Classical/Jazz query runs before broad Music).
+
+**When it fetches.** One request per event activity in a user's area, so 5 per area per refresh, at most once every 24 hours per area, 300 ms apart. It runs when a user with a stale area opens the Activities tab (in the background; the response doesn't wait) and from an hourly scheduler for areas used in the last 14 days (`PLACES_SCHEDULER=off` also disables it). Counted against `EVENTS_DAILY_REQUEST_CAP` (default 1,000), so even a bug stays far below the 5,000/day quota. A query that fails keeps its old events; events the source stops listing, and past events, are deleted.
+
+**Stored per event:** Ticketmaster's id, title, start (and end if given), venue name and the Ticketmaster link. Events without an exact time, a link or that are cancelled are skipped. The UI labels them "via Ticketmaster" and links to the listing. Check Ticketmaster's current API terms before shipping publicly (attribution and storage rules).
+
+**Limits to know about**
+- "Live music at a small venue" gets all Music events within 25 miles, so arena concerts appear too; Ticketmaster doesn't expose venue size.
+- Events attach to an activity, not to a specific place, so `events.place_id` stays empty (the venue name is shown as text).
+- `event_attendance(event_id, user_id, status)` is reserved for Stage 4 RSVPs; the attendee count is a `COUNT` over it, so there is no counter to drift.

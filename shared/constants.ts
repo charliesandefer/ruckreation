@@ -104,3 +104,51 @@ export type FeedState =
   | { status: 'empty'; area: string }
   | { status: 'preparing'; area: string }
   | { status: 'unavailable'; reason: 'no-provider' | 'capacity' | 'failed' | 'no-location'; area?: string };
+
+// --- Activities tab -----------------------------------------------------------------------
+
+export interface ActivityPlace {
+  placeId: number;
+  name: string;
+  /** From the user's saved location; null if they have none. */
+  distanceMiles: number | null;
+  rating: number | null;
+  reviewCount: number;
+  /** The business's own website when Google has one, otherwise its Google Maps page. */
+  link: string;
+  mapsUrl: string;
+}
+
+export interface ActivityEvent {
+  id: number;
+  title: string;
+  startsAt: string;
+  endsAt: string | null;
+  venueName: string | null;
+  source: string;
+  sourceUrl: string;
+  /** People who said they're going. Always 0 until Stage 4 lets users RSVP. */
+  attendeeCount: number;
+}
+
+export interface ActivityItem {
+  activityId: number;
+  name: string;
+  blurb: string | null;
+  categories: string[];
+  /** Typical cost tier from the catalog, 1..4. */
+  priceLevel: number;
+  photoUrl: string | null;
+  savedAt: string;
+  completedAt: string | null;
+  /** Completed activities only. null = not rated yet. */
+  rating: number | null;
+  wouldRepeat: boolean | null;
+  places: ActivityPlace[];
+  events: ActivityEvent[];
+}
+
+export interface ActivitiesResponse {
+  saved: ActivityItem[];
+  completed: ActivityItem[];
+}

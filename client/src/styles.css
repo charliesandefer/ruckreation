@@ -765,3 +765,34 @@ input[aria-invalid='true'] {
     transition: none;
   }
 }
+
+/* --- Activities tab + rating prompt --- */
+.act-list { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.act-item { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.act-item h2 { margin: 0 0 2px; font-size: 1.05rem; }
+.act-item h3 { margin: 0 0 4px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.act-item section { width: 100%; }
+.act-head { display: flex; gap: 12px; align-items: center; }
+.act-head p { margin: 0; }
+.act-photo { width: 64px; height: 64px; border-radius: 10px; object-fit: cover; flex: none; background: var(--brand-soft); }
+.act-photo-fallback { display: grid; place-items: center; color: var(--brand); }
+.small { font-size: 0.85rem; }
+.review { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.review-line { display: flex; flex-direction: column; gap: 2px; }
+.stars-static { color: var(--accent); letter-spacing: 2px; font-size: 1.1rem; }
+.stars-static .dim { color: var(--line); }
+.again { font-size: 0.85rem; color: var(--muted); }
+.places { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.places li { display: flex; flex-direction: column; }
+.places a { color: var(--brand); font-weight: 600; }
+
+.rate-dialog { border: 0; border-radius: var(--radius); padding: 22px; width: min(92vw, 380px); box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3); }
+.rate-dialog::backdrop { background: rgba(20, 30, 25, 0.5); }
+.rate-dialog h2 { margin: 0; }
+.rate-dialog p { margin: 4px 0 0; }
+.stars { display: flex; gap: 4px; margin: 16px 0 8px; }
+.star { border: 0; background: none; font-size: 2.2rem; line-height: 1; color: var(--line); cursor: pointer; padding: 2px 4px; }
+.star.on { color: var(--accent); }
+.star:focus-visible { outline: 2px solid var(--brand); border-radius: 6px; }
+.rate-q { margin: 14px 0 8px !important; font-weight: 600; }
+.rate-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }

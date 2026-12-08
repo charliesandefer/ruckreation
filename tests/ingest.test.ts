@@ -25,6 +25,7 @@ const place = (id: string, name: string, o: Partial<RawPlace> = {}): RawPlace =>
   reviewCount: 200,
   priceLevel: null,
   photoName: `places/${id}/photos/p`,
+  websiteUrl: null,
   types: [],
   businessStatus: 'OPERATIONAL',
   ...o,

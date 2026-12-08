@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'rea
 import type { FeedAction, FeedCard, FeedState } from '../../../shared/constants.ts';
 import { api } from '../api.ts';
 import { CompassIcon } from '../components/icons.tsx';
+import { RatePrompt } from '../components/RatePrompt.tsx';
 
 const SWIPE_PX = 110;
 const POLL_MS = 3000;
@@ -10,6 +11,7 @@ export function DiscoverPage() {
   const [feed, setFeed] = useState<FeedState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [rating, setRating] = useState<{ id: number; name: string } | null>(null);
 
   const load = useCallback(() => {
     api
@@ -33,6 +35,7 @@ export function DiscoverPage() {
     setError(null);
     try {
       setFeed(await api.respond(card.activityId, action));
+      if (action === 'done') setRating({ id: card.activityId, name: card.name });
       window.scrollTo(0, 0);
     } catch (e) {
       setError((e as Error).message);
@@ -67,6 +70,17 @@ export function DiscoverPage() {
         <Empty title={`Finding things to do near ${feed.area}`} body="This is the first time we’ve looked in your area, so it takes a minute. This page updates by itself." spinner />
       )}
       {feed?.status === 'unavailable' && <Unavailable reason={feed.reason} />}
+      {rating && (
+        <RatePrompt
+          key={rating.id}
+          name={rating.name}
+          title="How was it?"
+          onSave={async (review) => {
+            await api.reviewActivity(rating.id, review);
+          }}
+          onClose={() => setRating(null)}
+        />
+      )}
     </div>
   );
 }

@@ -25,6 +25,7 @@ const raw = (id: string, name: string, o: Partial<RawPlace> = {}): RawPlace => (
   reviewCount: 100,
   priceLevel: null,
   photoName: null,
+  websiteUrl: null,
   types: [],
   businessStatus: 'OPERATIONAL',
   ...o,

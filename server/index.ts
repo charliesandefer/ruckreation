@@ -4,6 +4,7 @@ import { openDatabase } from './db.ts';
 import { createApp } from './app.ts';
 import { loadPlacesConfig } from './places/config.ts';
 import { startScheduler } from './places/ingest.ts';
+import { createEventsService, loadEventsConfig, startEventsScheduler } from './events/service.ts';
 import { createPlacesService } from './places/service.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -22,16 +23,22 @@ const places = createPlacesService(db, config);
 if (config.provider === 'fake') console.warn('[places] PLACES_PROVIDER=fake: showing invented demo businesses, not Google data');
 else if (!places.available) console.warn('[places] GOOGLE_PLACES_API_KEY is not set: Discover will report that activity data is unavailable');
 
+const events = createEventsService(db, loadEventsConfig());
+if (events.config.provider === 'fake') console.warn('[events] EVENTS_PROVIDER=fake: showing invented demo events, not Ticketmaster data');
+else if (!events.available) console.warn('[events] TICKETMASTER_API_KEY is not set: the Activities tab will show no events');
+
 const app = createApp({
   db,
   uploadDir,
   places,
+  events,
   photoDir,
   clientDir: isProd ? join(root, 'dist/client') : undefined,
   secureCookies,
 });
 
 if (places.available && config.schedulerEnabled) startScheduler(places);
+if (events.available && config.schedulerEnabled) startEventsScheduler(events);
 
 app.listen(port, () => {
   console.log(`Ruckreation API on http://localhost:${port} (${isProd ? 'production' : 'development'})`);

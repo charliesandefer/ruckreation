@@ -13,8 +13,10 @@ import { describeZodError } from './validation.ts';
 import { searchCities } from './cities.ts';
 import { FeedError } from './feed.ts';
 import { feedRoutes, placePhotoRoutes } from './routes/feed.ts';
+import { activityRoutes } from './routes/activities.ts';
 import { DEFAULT_CONFIG } from './places/config.ts';
 import { PlacesService } from './places/service.ts';
+import type { EventsService } from './events/service.ts';
 import { CATEGORIES } from '../shared/constants.ts';
 
 export interface AppOptions {
@@ -22,6 +24,8 @@ export interface AppOptions {
   uploadDir: string;
   /** Google Places service; without it the feed reports "unavailable". */
   places?: PlacesService;
+  /** Ticketmaster events service; without it the Activities tab simply has no events. */
+  events?: EventsService;
   /** Where proxied place photos are cached on disk. Never served directly. */
   photoDir?: string;
   /** Built client to serve (production). Omit in dev, where Vite serves it. */
@@ -29,7 +33,7 @@ export interface AppOptions {
   secureCookies?: boolean;
 }
 
-export function createApp({ db, uploadDir, places, photoDir, clientDir, secureCookies = false }: AppOptions) {
+export function createApp({ db, uploadDir, places, events, photoDir, clientDir, secureCookies = false }: AppOptions) {
   const svc = places ?? new PlacesService(db, null, DEFAULT_CONFIG);
   const photos = photoDir ?? join(uploadDir, '..', 'place-photos');
   const app = express();
@@ -47,6 +51,7 @@ export function createApp({ db, uploadDir, places, photoDir, clientDir, secureCo
   app.use('/api/auth', authRoutes(db, secureCookies));
   app.use('/api/profile', profileRoutes(db, uploadDir));
   app.use('/api/feed', feedRoutes(svc));
+  app.use('/api/activities', activityRoutes(svc, events));
   app.use('/api/places', placePhotoRoutes(svc, photos));
   app.get('/api/categories', (_req, res) => {
     res.json(CATEGORIES);

@@ -100,12 +100,13 @@ export async function ingestArea(svc: PlacesService, areaId: number, concurrency
     transaction(db, () => {
       const placeRowId = new Map<string, number>();
       const upsertPlace = db.prepare(
-        `INSERT INTO places (google_place_id, name, address, latitude, longitude, rating, review_count, price_level, photo_name, types, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO places (google_place_id, name, address, latitude, longitude, rating, review_count, price_level, photo_name, website_url, types, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(google_place_id) DO UPDATE SET name = excluded.name, address = excluded.address,
            latitude = excluded.latitude, longitude = excluded.longitude, rating = excluded.rating,
            review_count = excluded.review_count, price_level = excluded.price_level,
-           photo_name = excluded.photo_name, types = excluded.types, updated_at = excluded.updated_at
+           photo_name = excluded.photo_name, website_url = excluded.website_url,
+           types = excluded.types, updated_at = excluded.updated_at
          RETURNING id`,
       );
       const snapshot = db.prepare(
@@ -122,6 +123,7 @@ export async function ingestArea(svc: PlacesService, areaId: number, concurrency
           p.reviewCount,
           p.priceLevel,
           p.photoName,
+          p.websiteUrl,
           JSON.stringify(p.types),
           nowIso,
         ) as { id: number };

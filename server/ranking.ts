@@ -77,16 +77,33 @@ export interface UserInput {
 /**
  * One piece of evidence about what a user thinks of a template.
  *
- * EXTENSION POINT (Stage 3): once users can rate activities they've done, emit
- * `{ kind: 'rating', value: <1..5 stars> }` *instead of* the `done` signal for that same
- * activity. Ratings flow through `signalWeight` below, so nothing else needs to change.
+ *  - `like` / `pass`: a swipe on Discover.
+ *  - `done`: marked "already done" / completed, but never reviewed.
+ *  - `rating`: a completed activity the user reviewed. `value` is 1-5 stars (null if they only
+ *    answered "would you try something like this again?") and `wouldRepeat` is that yes/no
+ *    (null if they only gave stars). A `rating` signal REPLACES the `done` signal for the same
+ *    activity (see loadSignals in feed.ts); it is never sent alongside it.
  */
 export type Signal = {
   templateId: string;
   categories: string[];
-} & ({ kind: 'like' | 'pass' | 'done' } | { kind: 'rating'; value: number });
+} & ({ kind: 'like' | 'pass' | 'done' } | { kind: 'rating'; value: number | null; wouldRepeat?: boolean | null });
 
-/** How much a signal moves affinity, -1..+1 (rating 3 stars = neutral). */
+/** A completed, reviewed activity is firmer evidence than a swipe, so it counts for more. */
+export const REVIEW_EVIDENCE = 2;
+export const WOULD_REPEAT_YES = 0.5;
+export const WOULD_REPEAT_NO = -0.75; // "no" outweighs "yes": it's a stronger statement
+/** Stars map to -1..+1 around a neutral 3. With no stars, "I did it" counts like 'done' (0.625 x 2 = 1.25). */
+export const COMPLETED_NO_STARS = 0.625;
+
+/**
+ * How much a signal moves affinity.
+ *
+ *   like +1 · done +1.25 · pass -1
+ *   review: (stars part + would-repeat part) x 2, e.g.
+ *     5 stars + yes  = +3.0     4 stars + yes = +2.0     3 stars + yes = +1.0
+ *     5 stars, no    = +0.5     3 stars, no   = -1.5     1 star + no   = -3.5
+ */
 export function signalWeight(s: Signal): number {
   switch (s.kind) {
     case 'like':
@@ -95,8 +112,11 @@ export function signalWeight(s: Signal): number {
       return 1.25; // liked it *and* has done it: slightly stronger than a like
     case 'pass':
       return -1;
-    case 'rating':
-      return Math.max(-1, Math.min(1, (s.value - 3) / 2));
+    case 'rating': {
+      const stars = s.value == null ? COMPLETED_NO_STARS : Math.max(-1, Math.min(1, (s.value - 3) / 2));
+      const repeat = s.wouldRepeat == null ? 0 : s.wouldRepeat ? WOULD_REPEAT_YES : WOULD_REPEAT_NO;
+      return (stars + repeat) * REVIEW_EVIDENCE;
+    }
   }
 }
 

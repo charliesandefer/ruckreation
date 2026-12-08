@@ -31,6 +31,7 @@ export class FakePlacesClient implements PlacesClient {
         reviewCount: [3, 12, 48, 130, 420, 1100, 3200][(h >>> 9) % 7],
         priceLevel: [null, null, 1, 2, 2, 3][(h >>> 3) % 6],
         photoName: `places/fake-${h.toString(16)}/photos/p${i}`,
+        websiteUrl: h % 3 === 0 ? null : `https://example.com/demo-business/${h.toString(16)}`,
         types: ['point_of_interest'],
         businessStatus: 'OPERATIONAL',
       });

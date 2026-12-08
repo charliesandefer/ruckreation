@@ -4,7 +4,8 @@ const BASE = 'https://places.googleapis.com/v1';
 
 // Fields requested from Text Search. Billing is per request at the highest tier among the
 // fields asked for; rating / userRatingCount / priceLevel put every search in the Enterprise
-// tier. We need them, and we avoid the Atmosphere fields (editorialSummary, reviews).
+// tier. websiteUri is in that same tier, so it costs nothing extra. We avoid the Atmosphere
+// fields (editorialSummary, reviews), which cost more.
 export const SEARCH_FIELD_MASK = [
   'places.id',
   'places.displayName',
@@ -16,6 +17,7 @@ export const SEARCH_FIELD_MASK = [
   'places.types',
   'places.businessStatus',
   'places.photos',
+  'places.websiteUri',
 ].join(',');
 
 const PRICE_LEVELS: Record<string, number> = {
@@ -48,6 +50,7 @@ interface GooglePlace {
   types?: string[];
   businessStatus?: string;
   photos?: { name?: string }[];
+  websiteUri?: string;
 }
 
 export function parseGooglePlace(p: GooglePlace): RawPlace | null {
@@ -65,6 +68,7 @@ export function parseGooglePlace(p: GooglePlace): RawPlace | null {
     reviewCount: p.userRatingCount ?? 0,
     priceLevel: p.priceLevel !== undefined && p.priceLevel in PRICE_LEVELS ? PRICE_LEVELS[p.priceLevel] : null,
     photoName: p.photos?.[0]?.name ?? null,
+    websiteUrl: p.websiteUri && /^https?:\/\//i.test(p.websiteUri) ? p.websiteUri : null,
     types: p.types ?? [],
     businessStatus: p.businessStatus ?? null,
   };

@@ -64,7 +64,7 @@ test('sign up, onboard with a typed city, edit settings, log out and back in', a
   await expect(page).toHaveURL(/\/discover$/);
   await expect(page.getByText('Near Austin, TX', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Activities' }).click();
-  await expect(page.getByRole('heading', { name: 'No activities yet' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Nothing saved yet' })).toBeVisible();
   await page.getByRole('link', { name: 'Profile' }).click();
   await expect(page).toHaveURL(/\/profile$/);
 
@@ -226,5 +226,56 @@ test.describe('Discover feed', () => {
     await page.getByRole('button', { name: 'Like', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'You’re all caught up' })).toBeVisible();
     await expect(page.locator('.card')).toHaveCount(0);
+  });
+  test('Activities tab: save, mark complete with a rating, edit it; "Done it" prompts for a rating', async ({ page }) => {
+    await onboardViaApi(page);
+    await expect(cardTitle(page)).toBeVisible({ timeout: 30_000 });
+
+    // Like one, and mark another "done it" and rate it from the prompt.
+    const liked = (await cardTitle(page).textContent())!;
+    await page.getByRole('button', { name: 'Like', exact: true }).click();
+    await expect(cardTitle(page)).not.toHaveText(liked);
+    const done = (await cardTitle(page).textContent())!;
+    await page.getByRole('button', { name: 'Already done this' }).click();
+    const prompt = page.getByRole('dialog');
+    await expect(prompt.getByRole('heading', { name: 'How was it?' })).toBeVisible();
+    await expect(prompt.getByRole('button', { name: 'Save' })).toBeDisabled(); // nothing chosen yet
+    await prompt.getByRole('radio', { name: '4 stars' }).click();
+    await prompt.getByRole('radio', { name: 'Yes', exact: true }).click();
+    await prompt.getByRole('button', { name: 'Save' }).click();
+    await expect(prompt).toBeHidden();
+
+    await page.getByRole('link', { name: 'Activities' }).click();
+    await expect(page.getByRole('tab', { name: /^Saved \(1\)/ })).toBeVisible();
+    const saved = page.getByRole('article', { name: liked });
+    await expect(saved).toBeVisible();
+    await expect(saved.getByRole('link').first()).toHaveAttribute('href', /^https?:\/\//); // real business link
+    await expect(saved.getByRole('link').first()).toHaveAttribute('target', '_blank');
+
+    // Mark complete -> rating prompt -> save.
+    await saved.getByRole('button', { name: 'Mark complete' }).click();
+    const rate = page.getByRole('dialog');
+    await rate.getByRole('radio', { name: '2 stars' }).click();
+    await rate.getByRole('radio', { name: 'No', exact: true }).click();
+    await rate.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByRole('article', { name: liked })).toHaveCount(0); // left Saved
+
+    await page.getByRole('tab', { name: /^Completed \(2\)/ }).click();
+    const first = page.getByRole('article', { name: liked });
+    await expect(first.getByRole('img', { name: '2 out of 5 stars' })).toBeVisible();
+    await expect(first.getByText('Would try again: No')).toBeVisible();
+    const second = page.getByRole('article', { name: done });
+    await expect(second.getByRole('img', { name: '4 out of 5 stars' })).toBeVisible();
+    await expect(second.getByText('Would try again: Yes')).toBeVisible();
+
+    // Edit afterwards, and it sticks across a reload.
+    await first.getByRole('button', { name: 'Edit rating' }).click();
+    await page.getByRole('dialog').getByRole('radio', { name: '5 stars' }).click();
+    await page.getByRole('dialog').getByRole('radio', { name: 'Yes', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+    await expect(first.getByRole('img', { name: '5 out of 5 stars' })).toBeVisible();
+    await page.reload();
+    await page.getByRole('tab', { name: /^Completed/ }).click();
+    await expect(page.getByRole('article', { name: liked }).getByText('Would try again: Yes')).toBeVisible();
   });
 });

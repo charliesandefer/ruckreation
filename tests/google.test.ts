@@ -30,6 +30,7 @@ const GOOD = {
   types: ['point_of_interest'],
   businessStatus: 'OPERATIONAL',
   photos: [{ name: 'places/ChIJabc/photos/AbC123' }],
+  websiteUri: 'https://raineypaddle.example/',
 };
 
 describe('Google Places client', () => {
@@ -48,7 +49,8 @@ describe('Google Places client', () => {
     for (const f of ['rating', 'userRatingCount', 'priceLevel', 'location', 'photos', 'businessStatus']) {
       expect(SEARCH_FIELD_MASK).toContain(`places.${f}`);
     }
-    expect(SEARCH_FIELD_MASK).not.toMatch(/editorialSummary|reviews|generativeSummary|websiteUri|PhoneNumber/);
+    expect(SEARCH_FIELD_MASK).toContain('places.websiteUri'); // same billing tier as rating, so free to add
+    expect(SEARCH_FIELD_MASK).not.toMatch(/editorialSummary|reviews|generativeSummary|PhoneNumber|regularOpeningHours/);
   });
 
   it('biases the search to a circle around the area, capped at the API maximum', async () => {
@@ -74,11 +76,18 @@ describe('Google Places client', () => {
       reviewCount: 321,
       priceLevel: 2,
       photoName: 'places/ChIJabc/photos/AbC123',
+      websiteUrl: 'https://raineypaddle.example/',
       types: ['point_of_interest'],
       businessStatus: 'OPERATIONAL',
     });
     expect(out[1]).toMatchObject({ priceLevel: 0, photoName: null });
     expect(out[2].priceLevel).toBeNull();
+  });
+
+  it('only keeps http(s) website links', () => {
+    expect(parseGooglePlace({ ...GOOD, websiteUri: 'javascript:alert(1)' })!.websiteUrl).toBeNull();
+    expect(parseGooglePlace({ ...GOOD, websiteUri: undefined })!.websiteUrl).toBeNull();
+    expect(parseGooglePlace({ ...GOOD, websiteUri: 'http://a.example/x' })!.websiteUrl).toBe('http://a.example/x');
   });
 
   it('skips malformed entries and treats a missing rating as null', () => {

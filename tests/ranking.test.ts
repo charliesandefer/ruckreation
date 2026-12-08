@@ -241,15 +241,29 @@ describe('learned preference from behavior', () => {
     expect(order(r)).toEqual([2, 1]); // same category, but the passed template is lower
   });
 
-  describe('extension point: star ratings (Stage 3)', () => {
-    const rating = (value: number): Signal => ({ templateId: 'x', categories: ['a'], kind: 'rating', value });
+  describe('reviews (Stage 3)', () => {
+    const rating = (value: number | null, wouldRepeat?: boolean | null): Signal => ({
+      templateId: 'x',
+      categories: ['a'],
+      kind: 'rating',
+      value,
+      wouldRepeat,
+    });
 
-    it('maps stars to -1..+1 around a neutral 3', () => {
-      expect(signalWeight(rating(5))).toBe(1);
-      expect(signalWeight(rating(4))).toBe(0.5);
+    it('maps stars to -1..+1 around a neutral 3, doubled as evidence', () => {
+      expect(signalWeight(rating(5))).toBe(2);
+      expect(signalWeight(rating(4))).toBe(1);
       expect(signalWeight(rating(3))).toBe(0);
-      expect(signalWeight(rating(1))).toBe(-1);
-      expect(signalWeight(rating(0))).toBe(-1); // clamped
+      expect(signalWeight(rating(1))).toBe(-2);
+      expect(signalWeight(rating(0))).toBe(-2); // clamped
+    });
+
+    it('adds the would-try-again answer, with "no" weighing more than "yes"', () => {
+      expect(signalWeight(rating(5, true))).toBe(3);
+      expect(signalWeight(rating(3, false))).toBe(-1.5);
+      expect(signalWeight(rating(1, false))).toBe(-3.5);
+      expect(signalWeight(rating(null, true))).toBeCloseTo((0.625 + 0.5) * 2);
+      expect(signalWeight(rating(null))).toBeCloseTo(1.25); // done, unrated
     });
 
     it('flows through ranking: love it up, hate it down, 3 stars neutral', () => {

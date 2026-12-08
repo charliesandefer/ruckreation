@@ -1,4 +1,9 @@
-import type { CityResult, FeedAction, FeedState, Me } from '../../shared/constants.ts';
+import type { ActivitiesResponse, CityResult, FeedAction, FeedState, Me } from '../../shared/constants.ts';
+
+export interface ReviewBody {
+  rating?: number;
+  wouldRepeat?: boolean;
+}
 
 export class ApiError extends Error {
   status: number;
@@ -60,6 +65,11 @@ export const api = {
   feed: () => request<FeedState>('GET', '/api/feed'),
   respond: (activityId: number, action: FeedAction) =>
     request<FeedState>('POST', `/api/feed/${activityId}/respond`, { action }),
+  activities: () => request<ActivitiesResponse>('GET', '/api/activities'),
+  completeActivity: (id: number, review: ReviewBody = {}) =>
+    request<ActivitiesResponse>('POST', '/api/activities/' + id + '/complete', review),
+  reviewActivity: (id: number, review: ReviewBody) =>
+    request<ActivitiesResponse>('PATCH', '/api/activities/' + id + '/review', review),
   searchCities: (q: string) => request<CityResult[]>('GET', `/api/cities?q=${encodeURIComponent(q)}`),
 };
 

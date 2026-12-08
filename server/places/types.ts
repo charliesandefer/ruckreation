@@ -10,6 +10,8 @@ export interface RawPlace {
   /** Google's scale: 0 free, 1 inexpensive, 2 moderate, 3 expensive, 4 very expensive; null = unknown. */
   priceLevel: number | null;
   photoName: string | null;
+  /** The business's own website (http/https only), if Google has one. */
+  websiteUrl: string | null;
   types: string[];
   businessStatus: string | null;
 }
