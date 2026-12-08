@@ -1,0 +1,32 @@
+import { defineConfig, devices } from '@playwright/test';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const PORT = 3100;
+const dataDir = join(tmpdir(), `ruckreation-e2e-${process.pid}`);
+
+// Runs the production build against a throwaway database.
+export default defineConfig({
+  testDir: 'e2e',
+  timeout: 60_000,
+  fullyParallel: false,
+  reporter: 'list',
+  use: {
+    baseURL: `http://localhost:${PORT}`,
+    ...devices['Pixel 7'],
+    trace: 'retain-on-failure',
+  },
+  webServer: {
+    command: 'npm run build && node server/index.ts',
+    url: `http://localhost:${PORT}/api/health`,
+    reuseExistingServer: false,
+    timeout: 120_000,
+    env: {
+      NODE_ENV: 'production',
+      SECURE_COOKIES: 'false',
+      PORT: String(PORT),
+      DATABASE_FILE: join(dataDir, 'e2e.db'),
+      UPLOAD_DIR: join(dataDir, 'uploads'),
+    },
+  },
+});

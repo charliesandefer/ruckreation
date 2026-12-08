@@ -1,0 +1,85 @@
+import { useEffect, useRef } from 'react';
+import { Navigate, NavLink, Outlet, Route, Routes } from 'react-router';
+import { useAuth } from './auth.tsx';
+import { api, getDevicePosition } from './api.ts';
+import { AuthPage } from './pages/AuthPage.tsx';
+import { OnboardingPage } from './pages/OnboardingPage.tsx';
+import { DiscoverPage } from './pages/DiscoverPage.tsx';
+import { ActivitiesPage } from './pages/ActivitiesPage.tsx';
+import { SettingsPage } from './pages/SettingsPage.tsx';
+import { CompassIcon, ListIcon, UserIcon } from './components/icons.tsx';
+
+export function App() {
+  const { me, loading } = useAuth();
+
+  if (loading) return <div className="splash" aria-busy="true" />;
+
+  return (
+    <Routes>
+      {!me ? (
+        <>
+          <Route path="/login" element={<AuthPage mode="login" />} />
+          <Route path="/signup" element={<AuthPage mode="signup" />} />
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </>
+      ) : !me.profile.onboardingCompleted ? (
+        <>
+          <Route path="/onboarding" element={<OnboardingPage />} />
+          <Route path="*" element={<Navigate to="/onboarding" replace />} />
+        </>
+      ) : (
+        <>
+          <Route element={<TabShell />}>
+            <Route path="/discover" element={<DiscoverPage />} />
+            <Route path="/activities" element={<ActivitiesPage />} />
+            <Route path="/profile" element={<SettingsPage />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/discover" replace />} />
+        </>
+      )}
+    </Routes>
+  );
+}
+
+function TabShell() {
+  useLiveDeviceLocation();
+  return (
+    <div className="shell">
+      <main className="shell-main">
+        <Outlet />
+      </main>
+      <nav className="tabbar" aria-label="Main">
+        <NavLink to="/discover" className="tab">
+          <CompassIcon />
+          <span>Discover</span>
+        </NavLink>
+        <NavLink to="/activities" className="tab">
+          <ListIcon />
+          <span>Activities</span>
+        </NavLink>
+        <NavLink to="/profile" className="tab">
+          <UserIcon />
+          <span>Profile</span>
+        </NavLink>
+      </nav>
+    </div>
+  );
+}
+
+/**
+ * In device mode, refresh the stored coordinates once per app launch so distance
+ * math follows the user around. Failures are silent: the last known position stays.
+ */
+function useLiveDeviceLocation() {
+  const { me, setMe } = useAuth();
+  const done = useRef(false);
+  const mode = me?.profile.location?.mode;
+  useEffect(() => {
+    if (mode !== 'device' || done.current) return;
+    done.current = true;
+    getDevicePosition()
+      .then((pos) => api.setLocation({ mode: 'device', ...pos }))
+      .then(setMe)
+      .catch(() => {});
+  }, [mode, setMe]);
+}

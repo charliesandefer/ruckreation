@@ -1,0 +1,81 @@
+// Shared between server and client. The server seeds `categories` from this list
+// and validates input against it; adding a category later is an insert, not a schema change.
+
+export const CATEGORIES = [
+  { slug: 'nature_parks', name: 'Nature & parks' },
+  { slug: 'outdoor_adventure', name: 'Outdoor adventure' },
+  { slug: 'sports_spectating', name: 'Sports (spectating)' },
+  { slug: 'fitness_participating', name: 'Fitness & sports (participating)' },
+  { slug: 'restaurants', name: 'Restaurants' },
+  { slug: 'coffee_dessert', name: 'Coffee & dessert' },
+  { slug: 'bars_nightlife', name: 'Bars & nightlife' },
+  { slug: 'live_music', name: 'Live music' },
+  { slug: 'movies_theater', name: 'Movies & theater' },
+  { slug: 'history_museums', name: 'History & museums' },
+  { slug: 'art_galleries', name: 'Art & galleries' },
+  { slug: 'classes_workshops', name: 'Classes & workshops' },
+  { slug: 'shopping_markets', name: 'Shopping & markets' },
+  { slug: 'spa_wellness', name: 'Spa & wellness' },
+  { slug: 'family_games', name: 'Family & games' },
+] as const;
+
+export const RATING_LABELS = ['Not for me', 'Meh', 'It’s fine', 'Like it', 'Love it'] as const;
+export const MIN_RATING = 0;
+export const MAX_RATING = 4;
+
+export const ACTIVITY_LEVELS = [
+  { value: 'sedentary', label: 'Sedentary', hint: 'Mostly sitting; short walks at most' },
+  { value: 'light', label: 'Light', hint: 'Easy walks, casual outings' },
+  { value: 'moderate', label: 'Moderate', hint: 'Hikes, bike rides, hours on your feet' },
+  { value: 'very_active', label: 'Very active', hint: 'Long hikes, climbing, endurance stuff' },
+] as const;
+export type ActivityLevel = (typeof ACTIVITY_LEVELS)[number]['value'];
+
+export const CHILD_AGE_RANGES = [
+  { value: '0-1', label: 'Under 2' },
+  { value: '2-4', label: '2–4' },
+  { value: '5-8', label: '5–8' },
+  { value: '9-12', label: '9–12' },
+  { value: '13-17', label: '13–17' },
+] as const;
+export type ChildAgeRange = (typeof CHILD_AGE_RANGES)[number]['value'];
+
+export const BUDGET_LEVELS = [
+  { value: 1, label: '$', hint: 'Free or cheap' },
+  { value: 2, label: '$$', hint: 'Moderate' },
+  { value: 3, label: '$$$', hint: 'Pricey is fine' },
+  { value: 4, label: '$$$$', hint: 'Treat yourself' },
+] as const;
+
+export const PASSWORD_MIN = 8;
+export const PASSWORD_MAX = 128;
+export const DISPLAY_NAME_MAX = 50;
+
+export type ProfileLocation =
+  | { mode: 'device'; latitude: number; longitude: number; updatedAt: string }
+  | { mode: 'city'; latitude: number; longitude: number; city: string; state: string; updatedAt: string };
+
+export interface Profile {
+  displayName: string;
+  avatarUrl: string | null;
+  location: ProfileLocation | null;
+  hasChildren: boolean | null;
+  childAgeRanges: ChildAgeRange[];
+  activityLevel: ActivityLevel | null;
+  budgetLevel: number | null;
+  /** category slug -> rating 0..4; a missing key means "not rated yet". */
+  preferences: Record<string, number>;
+  onboardingCompleted: boolean;
+}
+
+export interface Me {
+  user: { id: number; email: string; createdAt: string };
+  profile: Profile;
+}
+
+export interface CityResult {
+  name: string;
+  state: string;
+  latitude: number;
+  longitude: number;
+}
