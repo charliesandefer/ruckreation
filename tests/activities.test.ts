@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { FakePlacesClient } from '../server/places/fake.ts';
 import { rankForUser } from '../server/feed.ts';
-import type { ActivitiesResponse, FeedState } from '../shared/constants.ts';
+import type { ActivitiesResponse, ActivityDetail, FeedState } from '../shared/constants.ts';
 import { makeApp, onboardedAgent, settle, type TestContext } from './helpers.ts';
 
 let ctx: TestContext;
@@ -50,14 +50,17 @@ describe('Activities tab', () => {
     expect(saved.map((s) => s.activityId)).toEqual([second.card.activityId, first.card.activityId]);
     const item = saved[0];
     expect(item).toMatchObject({ name: expect.any(String), categories: expect.any(Array), rating: null, wouldRepeat: null, completedAt: null });
-    expect(item.places.length).toBeGreaterThan(0);
-    for (const p of item.places) {
+    expect(item).not.toHaveProperty('places'); // businesses are looked up live, on the detail page
+    const { places } = (await agent.get(`/api/activities/${item.activityId}`).expect(200)).body as ActivityDetail;
+    expect(places.length).toBeGreaterThan(0);
+    expect(places.length).toBeLessThanOrEqual(3);
+    for (const p of places) {
       expect(p.name).toBeTruthy();
       expect(p.link).toMatch(/^https?:\/\//);
       expect(p.mapsUrl).toContain('google.com/maps');
       expect(typeof p.distanceMiles).toBe('number');
     }
-    const dists = item.places.map((p) => p.distanceMiles!);
+    const dists = places.map((p) => p.distanceMiles!);
     expect(dists).toEqual([...dists].sort((a, b) => a - b));
   });
 

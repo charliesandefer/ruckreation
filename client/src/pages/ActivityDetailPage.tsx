@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { ActivityDetail } from '../../../shared/constants.ts';
 import { api } from '../api.ts';
-import { ListIcon } from '../components/icons.tsx';
+import { ReportButton } from '../components/ReportButton.tsx';
 import { UserChip } from '../components/UserChip.tsx';
 
 const PRICE = ['', '$', '$$', '$$$', '$$$$'];
@@ -22,7 +22,6 @@ export function ActivityDetailPage() {
   const navigate = useNavigate();
   const [d, setD] = useState<ActivityDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [photoOk, setPhotoOk] = useState(true);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
@@ -59,15 +58,6 @@ export function ActivityDetailPage() {
       {!d && !error && <p className="muted center" aria-busy="true">Loading…</p>}
       {d && (
         <>
-          <div className="detail-photo">
-            {d.photoUrl && photoOk ? (
-              <img src={d.photoUrl} alt="" onError={() => setPhotoOk(false)} />
-            ) : (
-              <div className="card-photo-fallback" aria-hidden="true">
-                <ListIcon />
-              </div>
-            )}
-          </div>
           <header className="page-head">
             <h1>{d.name}</h1>
             <p className="muted">
@@ -89,17 +79,7 @@ export function ActivityDetailPage() {
               )}
               {d.community.wouldRepeatPercent !== null && <span className="muted"> · {d.community.wouldRepeatPercent}% would try again</span>}
             </p>
-            <p className="rating-line">
-              <strong>Google:</strong>{' '}
-              {d.google ? (
-                <span>
-                  {d.google.rating.toFixed(1)}★ ({d.google.reviewCount.toLocaleString('en-US')} reviews at the top places)
-                </span>
-              ) : (
-                <span className="muted">no rating available</span>
-              )}
-            </p>
-            <p className="muted small">These are separate: Ruckreation ratings come only from people here who did this activity and chose to share.</p>
+            <p className="muted small">Ruckreation ratings come only from people here who did this activity and chose to share.</p>
 
             {d.mine?.completed && (
               <div className="my-review">
@@ -121,6 +101,7 @@ export function ActivityDetailPage() {
                 {d.reviews.map((r) => (
                   <li key={r.user.id}>
                     <UserChip user={r.user} />
+                    <ReportButton userId={r.user.id} name={r.user.displayName} activityId={d.activityId} />
                     <span className="review-bits">
                       {r.rating !== null && <Stars value={r.rating} />}
                       {r.wouldRepeat !== null && <span className="muted small">{r.wouldRepeat ? 'Would try again' : 'Wouldn’t try again'}</span>}
@@ -166,6 +147,7 @@ export function ActivityDetailPage() {
                   </li>
                 ))}
               </ul>
+              <p className="attribution">Business info from Google Maps</p>
             </section>
           )}
         </>

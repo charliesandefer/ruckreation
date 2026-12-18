@@ -45,13 +45,12 @@ describe('public ratings', () => {
     expect((await request(ctx.app).delete('/api/events/1/attendance')).status).toBe(401);
   });
 
-  it('ratings are public by default and make the community aggregate, separate from Google’s', async () => {
+  it('ratings are public by default and make the community aggregate', async () => {
     const { users: [a, b, c], activity } = await people(3);
     await rate(b, activity, { rating: 5, wouldRepeat: true });
     await rate(c, activity, { rating: 3, wouldRepeat: false });
     const d = await detail(a, activity);
     expect(d.community).toEqual({ average: 4, count: 2, wouldRepeatPercent: 50 });
-    expect(d.google).toMatchObject({ rating: expect.any(Number), reviewCount: expect.any(Number) }); // a different number from a different source
     expect(d.reviews.map((r) => [r.user.displayName, r.rating, r.wouldRepeat]).sort()).toEqual(
       [[nameOf(b), 5, true], [nameOf(c), 3, false]].sort(),
     );

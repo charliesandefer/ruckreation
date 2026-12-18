@@ -15,7 +15,6 @@ export interface TestContext {
   db: DB;
   app: ReturnType<typeof createApp>;
   uploadDir: string;
-  photoDir: string;
   places: PlacesService;
   /** Move the service's clock (used for refresh schedules and monthly caps). */
   setNow: (d: Date) => void;
@@ -29,21 +28,21 @@ export interface MakeAppOptions {
   mailer?: Mailer | null;
   appUrl?: string | null;
   authLimits?: AuthLimits;
+  emailVerification?: boolean;
+  inviteOnly?: boolean;
 }
 
-/** A fresh app on an in-memory database and throwaway upload/photo folders. */
+/** A fresh app on an in-memory database and a throwaway upload folder. */
 export function makeApp(opts: MakeAppOptions = {}): TestContext {
   const db = openDatabase(':memory:');
   const uploadDir = mkdtempSync(join(tmpdir(), 'ruck-uploads-'));
-  const photoDir = mkdtempSync(join(tmpdir(), 'ruck-photos-'));
   let now = opts.now ?? new Date('2026-12-08T12:00:00Z');
   const places = new PlacesService(db, opts.client ?? null, { ...DEFAULT_CONFIG, ...opts.config }, () => now);
-  const app = createApp({ db, uploadDir, photoDir, places, mailer: opts.mailer, appUrl: opts.appUrl, authLimits: opts.authLimits });
+  const app = createApp({ db, uploadDir, places, mailer: opts.mailer, appUrl: opts.appUrl, authLimits: opts.authLimits, emailVerification: opts.emailVerification, inviteOnly: opts.inviteOnly ?? false });
   return {
     db,
     app,
     uploadDir,
-    photoDir,
     places,
     setNow: (d) => {
       now = d;
@@ -51,7 +50,6 @@ export function makeApp(opts: MakeAppOptions = {}): TestContext {
     cleanup: () => {
       db.close();
       rmSync(uploadDir, { recursive: true, force: true });
-      rmSync(photoDir, { recursive: true, force: true });
     },
   };
 }

@@ -114,18 +114,13 @@ function Stars({ value }: { value: number }) {
 }
 
 function ActivityRow({ item, onComplete, onRate }: { item: ActivityItem; onComplete: () => void; onRate: () => void }) {
-  const [photoOk, setPhotoOk] = useState(true);
   const done = item.completedAt !== null;
   return (
     <article className="act-item" aria-label={item.name}>
       <div className="act-head">
-        {item.photoUrl && photoOk ? (
-          <img className="act-photo" src={item.photoUrl} alt="" onError={() => setPhotoOk(false)} />
-        ) : (
-          <div className="act-photo act-photo-fallback" aria-hidden="true">
-            <ListIcon />
-          </div>
-        )}
+        <div className="act-photo act-photo-fallback" aria-hidden="true">
+          <ListIcon />
+        </div>
         <div>
           <h2>
             <Link to={`/activities/${item.activityId}`}>{item.name}</Link>
@@ -163,25 +158,6 @@ function ActivityRow({ item, onComplete, onRate }: { item: ActivityItem; onCompl
         <button type="button" className="btn btn-primary btn-sm" onClick={onComplete}>
           Mark complete
         </button>
-      )}
-
-      {item.places.length > 0 && (
-        <section aria-label="Places">
-          <h3>{done ? 'Places you could go' : 'Where to go'}</h3>
-          <ul className="places">
-            {item.places.map((p) => (
-              <li key={p.placeId}>
-                <a href={p.link} target="_blank" rel="noopener noreferrer">
-                  {p.name}
-                </a>
-                <span className="muted small">
-                  {p.distanceMiles !== null ? `${p.distanceMiles < 0.1 ? 'Under 0.1' : p.distanceMiles.toFixed(1)} mi` : ''}
-                  {p.rating !== null ? ` · ★ ${p.rating.toFixed(1)}` : ''}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
       )}
 
       {item.events.length > 0 && (

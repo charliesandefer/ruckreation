@@ -32,6 +32,7 @@ export default defineConfig({
       PLACES_PROVIDER: 'fake',
       PLACES_SCHEDULER: 'off',
       AUTH_RATE_LIMIT: 'off', // many sign-ups from one address
+      INVITE_ONLY: 'off', // the shared specs sign up freely; invites are covered by tests/invites.test.ts
 
       // Invented demo events (labelled as such), so event attendance can be tried without a source.
       EVENTS_PROVIDER: 'fake',

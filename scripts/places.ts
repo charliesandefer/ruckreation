@@ -57,7 +57,7 @@ if (cmd === 'seed') {
   const month = new Date().toISOString().slice(0, 7);
   console.log(
     `Google requests in ${month}: ${svc.usage('search', month)} / ${config.monthlySearchCap} searches, ` +
-      `${svc.usage('photo', month)} / ${config.monthlyPhotoCap} photos`,
+      `${svc.usage('details', month)} / ${config.monthlyDetailsCap} live place lookups`,
   );
 } else {
   console.log('Usage: npm run places -- seed "Austin, TX" | refresh | status');

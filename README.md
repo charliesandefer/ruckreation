@@ -7,13 +7,20 @@ Ruckreation matches you to local activities, restaurants and recreation, one car
 Four stages, all built and tested:
 
 1. **Accounts and onboarding.** Email and password sign-up (scrypt hashes, server-side sessions), a short onboarding (location from the device or a typed US city, household and activity level, budget, and a 0-5 rating of 12 interest categories), and a Profile tab to change all of it plus a profile picture.
-2. **Discover.** A swipeable feed of one activity card at a time, ranked per user from real businesses near them (Google Places, cached server-side, key never reaches the browser). Ranking blends the user's category interests, review-weighted quality, distance, budget fit, what they've liked and rated, and trending. Like, pass, or "already done it".
+2. **Discover.** A swipeable feed of one activity card at a time, ranked per user from real businesses near them (Google Places: ids and coordinates stored server-side, business details looked up live, key never reaches the browser). Ranking blends the user's category interests, distance, budget fit, and what they've liked and rated. Like, pass, or "already done it".
 3. **Activities.** Saved and Completed lists. Completing an activity (or marking "done it" on Discover) prompts for 1-5 stars and "would you try something like this again?", both editable later and both feeding the ranking. Each item lists the real businesses (with a link) and upcoming events. Events come from public calendar feeds, hand-added events, or optionally Ticketmaster (see "Events").
 4. **Social, kept small.** Ratings are public by default with a per-rating privacy switch, and each activity has a detail page with a Ruckreation community rating, shown separately from Google's. Users can say they're going to an event; the event page lists who's going (name and picture), and Discover cards show "N people planning to attend" when someone has.
 
-**Deliberately not in v1:** following or friends, activity feeds, notifications, comments or messages, profile pages, browsing all ratings or all attendees outside a specific activity or event, an admin UI (events are added with `npm run events`), and any production hosting setup.
+5. **Launch groundwork.** Password reset, account deletion, email verification, user reports with an operator CLI, draft Privacy and Terms pages, a Dockerfile, and a backup command (see the sections at the end and `docs/DEPLOY.md`).
 
-**Still yours to decide before launch:** Google's terms on caching Places content (see "Google's terms"), Ticketmaster's terms if you turn it on, finding real calendar feed URLs, and hosting and HTTPS (set `SECURE_COOKIES=true` behind HTTPS).
+**Deliberately not in v1:** following or friends, activity feeds, notifications, comments or messages, browsing all ratings or all attendees outside a specific activity or event, and an admin UI (events are added with `npm run events`, moderation with `npm run moderation`).
+
+**Still yours to decide before launch:**
+- Whether you're comfortable with what remains of the Google terms question (see "Google's terms"), and what live lookups will cost at your traffic.
+- An SMTP account and `APP_URL` (needed for resets and verification).
+- A host, with HTTPS (`SECURE_COOKIES=true`) and a persistent volume. The Dockerfile has never been built here (no Docker on the dev machine), so test it first.
+- Filling in the placeholders in `client/src/legal.ts`, having a lawyer review the pages, then setting `LEGAL_DRAFT = false`.
+- Real calendar feed URLs, Ticketmaster's terms if you turn it on, and a Google billing alert.
 
 ## Stack, and why
 
@@ -25,7 +32,7 @@ Four stages, all built and tested:
 | Auth    | Email + password hashed with scrypt (`node:crypto`); server-side sessions in an httpOnly cookie | Real accounts that can be revoked. No third-party auth service to configure. |
 | Client  | React 19, React Router, Vite; plain CSS | A mobile-first single-page app. Express serves the built files in production. |
 | PWA     | Web manifest plus icons | Installable to a home screen; works in any phone or desktop browser. |
-| Places  | Google Places API (New): Text Search + Place Photos, called only from the server | The key never reaches the browser. Results are cached per city. |
+| Places  | Google Places API (New): Text Search + Place Details, called only from the server | The key never reaches the browser. Only place ids and coordinates are stored; details are looked up live. |
 | Tests   | Vitest + Supertest (API), Playwright (browser end-to-end) | |
 
 ## Setup
@@ -109,12 +116,14 @@ Stage 2 variables (put them in `.env`; the npm scripts load it automatically):
 | `PLACES_ACTIVE_WINDOW_DAYS`   | `14`                    | Only cities with a user in the last N days are refreshed on schedule. |
 | `PLACES_SEARCH_RADIUS_M`      | `30000`                 | How far around the city center to look (Google caps this at 50000). |
 | `PLACES_MONTHLY_SEARCH_CAP`   | `900`                   | Hard stop on Text Search requests per calendar month (UTC). Keeps you inside the free tier. |
-| `PLACES_MONTHLY_PHOTO_CAP`    | `900`                   | Hard stop on photo requests per month. |
+| `PLACES_MONTHLY_DETAILS_CAP`  | `900`                   | Hard stop on live business lookups per month (about one per card shown). |
+| `PLACES_DETAILS_RATINGS`      | on                      | `off` skips Google's rating and website in lookups (cheaper tier; cards then show no rating). |
+| `PLACES_DETAIL_PLACES`        | `3`                     | Businesses looked up live on an activity's detail page. |
 | `PLACES_MAX_NEW_AREAS_PER_DAY`| `3`                     | Brand-new cities a user's first visit may trigger per day. |
 | `PLACES_RETENTION_DAYS`       | `30`                    | Delete a business not refreshed in this long (see "Google's terms" below). |
 | `PLACES_SCHEDULER`            | on                      | `off` disables the background refresh job. |
 | `FEED_MAX_DISTANCE_KM`        | `40`                    | Farthest activity the feed will show (about 25 miles). |
-| `PHOTO_CACHE_DIR`             | `data/place-photos`     | Disk cache for proxied photos. |
+| `INVITE_ONLY`                 | on                      | Sign-up needs an invite code. `off` opens sign-up to anyone (tests and public launch). |
 
 ## Places data (Stage 2)
 
@@ -134,21 +143,19 @@ To try the whole app with no key: `PLACES_PROVIDER=fake npm run dev`.
 ### How it works
 
 1. **Areas.** A user's location (typed city or live coordinates) snaps to the nearest major city within 40 km (otherwise the nearest town of any size). All users in a metro share one cached data set, so Round Rock and Austin cost one fetch, not two.
-2. **Ingestion** (`server/places/ingest.ts`). For each of the 44 templates in `ACTIVITY_CATALOG.md`: one Text Search (`"<search term> in Austin, TX"`, biased to a circle around the city center). The catalog's `[regional specialty]` placeholder becomes a per-city term (barbecue, cheesesteak, ...). Closed, unrated and out-of-radius places are dropped.
+2. **Ingestion** (`server/places/ingest.ts`). For each of the 44 templates in `ACTIVITY_CATALOG.md`: one Text Search (`"<search term> in Austin, TX"`, biased to a circle around the city center). The catalog's `[regional specialty]` placeholder becomes a per-city term (barbecue, cheesesteak, ...). Closed, unrated and out-of-radius places are dropped. Only each survivor's **place id and coordinates** are saved; everything else Google returned is discarded when the run ends.
 3. **De-duplication** (`dedup.ts`). The same Google place id found by several searches collapses to one. Different listings with the same normalized name within about 100 m also collapse, keeping the one with more reviews.
-4. **Rating** (`rating.ts`). Each place's rating is pulled toward a prior of 4.2 by 50 "reviews' worth of doubt": `(n*rating + 50*4.2) / (n + 50)`. A 5.0 from 3 reviews adjusts to about 4.25 and a 4.7 from 3,000 stays at about 4.69. The top five places by *adjusted* rating are kept, and the activity's rating is the mean of the top three.
-5. **Trending** (`trending.ts`). Every refresh stores a snapshot of each business's review count. An activity is "trending" when its top businesses' relative review growth per day (latest vs. a snapshot about a week old) is at least 1.5x the city's median **and** at least 5 new reviews. It needs a baseline at least 1.5 days old, so nothing trends right after the first fetch.
-6. **Photos.** Cards show `/api/places/:id/photo`. The server resolves Google's photo URL with the key in a header, downloads the image (the key is not sent to the image host), and caches it on disk. Each photo is fetched from Google once; the browser never sees Google URLs or the key.
+4. **Ordering** (`rating.ts`). While a run is in memory, each place's rating is pulled toward a prior of 4.2 by 50 "reviews' worth of doubt": `(n*rating + 50*4.2) / (n + 50)`, and the five best places per activity are kept **in that order**. Only the order (`activity_places.position`) is saved, not the ratings.
+5. **Live details** (`PlacesService.details` in `service.ts`). When a card or an activity page needs a business's name, rating or website, the server asks Google for that one place by id, for that one request. Nothing is saved (not in the database, on disk or in a cross-request cache; only identical lookups at the same instant share one request). If the lookup fails or the monthly cap is reached, the card still shows, naming no business.
+6. **No photos, no trending.** Both were built on stored Google content (photos on disk, review-count history), so they were removed. Cards use a plain placeholder.
 
 ### Matching and ranking (`server/ranking.ts`)
 
-`score = 0.30 * preference + 0.25 * quality + 0.15 * proximity + 0.20 * learned + 0.05 * trending - budget penalty`
+`score = 0.45 * preference + 0.20 * proximity + 0.30 * learned - budget penalty`
 
 - **Preference** (0-1): the user's onboarding ratings for the activity's categories, half "best category" and half "average category".
-- **Quality** (0-1): the adjusted rating mapped from 3.5 to 5.0.
-- **Proximity** (0-1): 1 at the user, 0 at the max distance (40 km). The distance is to the featured business, which is picked for good reviews *and* closeness. Nothing beyond the max distance is shown.
-- **Budget:** a penalty of 0.08 x (levels over budget)^2. It is never a filter. The price shown is Google's price level for the featured place when it has one, otherwise the catalog tier.
-- **Trending:** a small flat bump.
+- **Proximity** (0-1): 1 at the user, 0 at the max distance (40 km). The distance is to the featured business, which is picked for its stored listing order (best-reviewed first) *and* closeness. Nothing beyond the max distance is shown.
+- **Budget:** a penalty of 0.08 x (levels over budget)^2. It is never a filter. The price shown is the catalog's typical cost tier (Google's price levels aren't stored).
 - **Learned** (-1 to +1): from likes (+1), "done" (+1.25) and passes (-1), smoothed so one pass only nudges (a single pass moves a category by -0.25 of its range) while many passes in a category sink it. Both the activity's categories and the specific template count.
 - **"Not for me" filter:** an activity is hidden if every one of its categories was rated 0, unless the user's likes show real interest in one of them (net two likes or more).
 - **Never resurfaced:** liked, passed and "done" activities are excluded in the query.
@@ -157,24 +164,22 @@ To try the whole app with no key: `PLACES_PROVIDER=fake npm run dev`.
 
 ### Cost and quota
 
-I checked Google's current pricing pages while building this. Check them again before relying on the numbers, since Google changes them.
+Google changes its pricing, and I could not confirm every SKU while building this. Check the pricing page for your own numbers before launch.
 
-- A Text Search that asks for `rating`, `userRatingCount` or `priceLevel` is billed at the **Enterprise** tier: **1,000 free requests per month**, then about $35 per 1,000. (We need those fields. We avoid the Atmosphere fields, such as editorial summaries and reviews, which cost more.)
-- One refresh of one city = **44 requests**. At the default 3-day interval that is about 10 refreshes, or **about 440 requests per city per month** (plus 44 for the first seed).
-- So the free tier covers **two actively used cities**. A third pushes you past 1,000: about $15 per extra city per month at a 3-day refresh.
-- **Guard rails:** `PLACES_MONTHLY_SEARCH_CAP` (900) stops all Google calls when reached, so you can't be billed past the free tier by accident. Hitting it leaves existing data in place, just stale. `PLACES_MAX_NEW_AREAS_PER_DAY` stops sign-up spam from opening many cities.
-- Ways to stretch it: `PLACES_REFRESH_DAYS=7` is about 190 requests per city per month (five cities free). Trending gets coarser with longer intervals.
-- **Photos** are billed per photo request under a separate SKU (check its free allowance on Google's pricing page). Each photo is fetched at most once thanks to the disk cache, and `PLACES_MONTHLY_PHOTO_CAP` bounds it. Cards without a photo fall back to a placeholder.
-- I did **not** call Place Details: Text Search already returns every field we use, and Details would double the request count. If you later want data Text Search lacks (opening hours, website), that is the extra call to budget for.
+- **Searches (ingestion).** A Text Search that asks for `rating` is billed at the Enterprise tier (1,000 free per month when I last checked, then about $35 per 1,000). One refresh of one city is **44 searches**, about 440 per city per month at the 3-day default, so the free tier covers about **two cities**. `PLACES_MONTHLY_SEARCH_CAP` (900) stops all searches at the cap; existing data stays, just stale. `PLACES_REFRESH_DAYS=7` stretches it to about five cities.
+- **Live lookups (cards).** Because business details aren't stored, **every card shown is one billed Place Details request**, and an activity page is up to `PLACES_DETAIL_PLACES` (3) more. With ratings on these are probably the Enterprise tier too, with a free allowance that a few dozen daily users will exhaust within days. `PLACES_MONTHLY_DETAILS_CAP` (900) is the hard stop: past it, cards show without a business name. This is the main cost of not storing data. Rough sizing: one user swiping 20 cards a day is about 600 lookups a month.
+- **Cheaper mode.** `PLACES_DETAILS_RATINGS=off` asks only for name and address (a lower tier with a larger free allowance), and cards then show no Google rating.
+- The CLI's `status` shows both counters. Set a Google Cloud budget alert and quota cap as a second line of defense.
 
 ### Google's terms (read this)
 
-Google's Places terms say **not to cache or store Places content** except place IDs (indefinitely) and latitude/longitude (up to 30 consecutive days). The design this stage was asked to build, caching per-city results and keeping review-count snapshots to compute trending, conflicts with that. What I did about it:
+Google's Places terms allow storing **place IDs** (indefinitely) and **coordinates** (up to 30 consecutive days), and say not to cache other Places content. The app is now built to match that:
 
-- Anything not refreshed within `PLACES_RETENTION_DAYS` (30) is deleted, which keeps coordinates inside Google's window.
-- Names, ratings, review counts, price levels and photos are still cached, and review-count snapshots are kept for trending. That goes beyond Google's stated exceptions.
-
-Before launching publicly, decide whether to (a) get written clearance or an agreement from Google, (b) change the design to store place IDs only and fetch details live per user (much higher cost and quota use), or (c) accept the risk. Google also requires attribution ("Google Maps") wherever its content is shown, which the cards don't have yet.
+- **Stored:** `google_place_id`, `latitude`, `longitude`, when they were last refreshed, and the *order* of the best five places per activity. Coordinates are refreshed every 3 days and deleted after `PLACES_RETENTION_DAYS` (30) without a refresh.
+- **Never stored:** names, addresses, ratings, review counts, price levels, photos, websites, or review-count history. Migration 010 drops those columns and the snapshot table (`tests/ingest.test.ts` fails if any come back).
+- **Used and discarded:** during ingestion, ratings and review counts screen out poor listings and set the order; only the resulting ids and order are saved.
+- **Live, per request:** name, address, rating, review count and website are fetched when a card or activity page needs them, shown, and not kept. Cards credit "Business info from Google Maps".
+- **Not claimed:** the stored *order* is derived from ratings, and showing live results to many users is how the API is meant to be used, but I can't promise Google reads either point the way I do. The app is built to the published rules as I understand them; it is not a legal opinion or an agreement with Google. Photos were dropped partly because they need per-photo author credits and caching rules of their own. Adding them back means attributing each photographer.
 
 ## Layout
 
@@ -188,13 +193,13 @@ server/
   sessions.ts         session tokens, cookie, auth middleware
   profiles.ts         profile reads and writes, onboarding completeness
   cities.ts           US city search over a bundled GeoNames list
-  routes/             auth.ts, profile.ts, feed.ts (feed + photo proxy)
+  routes/             auth.ts, profile.ts, feed.ts
   catalog.ts          parses ACTIVITY_CATALOG.md into activity_templates
   blurbs.ts           one-line description per template
   ranking.ts          the matching/ranking algorithm (pure functions)
   feed.ts             loads candidates and signals, builds the card, records responses
-  places/             google.ts, fake.ts, ingest.ts, dedup.ts, rating.ts, trending.ts,
-                      areas.ts, photos.ts, service.ts (request caps), config.ts, terms.ts
+  places/             google.ts, fake.ts, ingest.ts, dedup.ts, rating.ts,
+                      areas.ts, service.ts (request caps, live lookups), config.ts, terms.ts
 ACTIVITY_CATALOG.md   the activity templates (edit this to add or change activities)
 scripts/places.ts     operator CLI: seed / refresh / status
   validation.ts       zod schemas for every request body
@@ -226,12 +231,11 @@ e2e/                  Playwright browser tests
 | GET | `/api/activities` | `{ saved, completed }`: each item has places (with distance and link), upcoming events and the user's review |
 | POST | `/api/activities/:id/complete` | Saved to Completed. Optional `{ rating: 1-5, wouldRepeat: boolean, public: boolean }`. 409 if passed, 404 if never saved |
 | PATCH | `/api/activities/:id/review` | Set or change `rating`, `wouldRepeat` and/or `public` on a completed activity (409 if not completed) |
-| GET | `/api/activities/:id` | Activity detail: Google's rating, the community rating and public reviews (other users only), the viewer's own review, places, events |
+| GET | `/api/activities/:id` | Activity detail: the community rating and public reviews (other users only), the viewer's own review, nearby businesses (looked up live from Google), events |
 | GET | `/api/events/:id` | An event with its attendee count and attendees (id, display name, picture) |
 | PUT | `/api/events/:id/attendance` | "I'm going". Idempotent. 409 for events that already happened |
 | DELETE | `/api/events/:id/attendance` | Un-declare. Always allowed |
 | POST | `/api/feed/:activityId/respond` | `{ action: 'like' \| 'pass' \| 'done' }`. Returns the next feed state. |
-| GET | `/api/places/:id/photo` | Proxied, disk-cached place photo (sign-in required) |
 
 Errors are always `{ error: string, fields?: { [field]: message } }`.
 
@@ -245,8 +249,8 @@ Errors are always `{ error: string, fields?: { [field]: message } }`.
 - **user_category_preferences**: one row for each (user, category, rating 0–4).
 - **activity_templates** / **activity_template_categories**: the catalog. A template's `id` is a slug of its name; keep it stable, because user history keys off it.
 - **areas**: a cached city (`refresh_status`, `last_refreshed_at`, `last_active_at`).
-- **places**: one Google business each (`google_place_id`, coordinates, rating, review count, price level, photo reference). **place_snapshots**: its review count at each refresh.
-- **activities**: a template in an area, with the adjusted rating and `trending` flag. **activity_places**: its best five businesses.
+- **places**: one Google business each: `google_place_id`, coordinates and when they were refreshed, nothing else.
+- **activities**: a template in an area. **activity_places**: its best five businesses, as ids with a display order.
 - **user_activity_responses**: (user, activity) -> `liked` or `passed`, plus `completed` ("already done" = liked + completed).
 - **places_api_usage**: per-month request counters behind the caps.
 
@@ -386,4 +390,44 @@ Set `TICKETMASTER_API_KEY` to also pull ticketed events for five activities (gam
 
 **Attempt limits.** Per client address, in memory (reset by a restart, not shared between servers): 20 sign-ins per 15 minutes, 20 sign-ups, 5 reset requests, 10 reset submissions and 10 deletion attempts per hour. Over the limit gets a 429 with `Retry-After`. Behind a proxy the app trusts one hop (`trust proxy`), so make sure your proxy sets the forwarded address, or everyone looks like one client. `AUTH_RATE_LIMIT=off` disables them (tests).
 
-**Not built:** email verification at sign-up, changing your password while signed in, changing your email, and data export.
+**Not built:** changing your password while signed in, changing your email, and data export.
+
+## Invite-only sign-up
+
+Sign-up is closed by default: nobody can create an account without a code from you. Logging in is unchanged, and existing accounts are untouched.
+
+```bash
+npm run invites -- create "Sam"                # one code, works once
+npm run invites -- create "Book club" --uses 8 --days 14
+npm run invites -- list                        # who has been invited, used or not
+npm run invites -- revoke 3                    # stop a code from working
+```
+
+- A code looks like `K7QMX-4TPA2` (no look-alike characters; case, spaces and dashes don't matter). With `APP_URL` set, `create` also prints a link, `/signup?invite=CODE`, that fills the code in and removes it from the address bar.
+- Only a hash is stored, so a code is shown **once**, when you create it. Lost one? Revoke it and make another.
+- Codes work once by default, can expire, and can be revoked. Revoking doesn't remove accounts already made with it; use `npm run moderation -- suspend <user>` for that. Each account records which invite it came from.
+- The code is checked before anything else, so someone without one learns nothing (not even whether an email is registered). Failed guesses count against the sign-up attempt limit.
+- **Your own account:** create an invite first, then sign up with it.
+- To open sign-up to everyone later, set `INVITE_ONLY=off`.
+
+This narrows who can use the app. It does not change what Google's terms require of you (see "Google's terms"), and the Privacy and Terms pages still apply to your invitees.
+
+## Email verification
+
+On when the server has both a mailer (`SMTP_URL`, or the dev console mailer) and `APP_URL`; otherwise accounts are verified at sign-up. New accounts get a link (24 hours, one use, hash stored, 5 per hour). Until it's clicked the app shows a "check your email" screen with a resend button, and the API returns 403 `{code:"email_unverified"}` for everything except `/api/auth/*`, health, categories and cities. Accounts that existed before this feature were backfilled as verified. A successful password reset also verifies the email, since it proves the inbox.
+
+## Reports and moderation
+
+Public content is only a display name, a picture and public reviews, so moderation is deliberately small.
+- **Users:** a "Report" link beside each public review and each event attendee. Reasons: inappropriate name, inappropriate picture, spam, harassment, other (note up to 500 chars). Duplicate open reports collapse into one; 20 per day per reporter.
+- **You:** `npm run moderation` with `reports [--all]`, `remove-picture <userId>`, `rename <userId> <name>`, `hide-review <userId> <activityId>`, `suspend <userId>`, `unsuspend <userId>`, `resolve <reportId> [note]`.
+- A suspended user is signed out everywhere, can't sign in, and disappears from attendee lists, counts and community ratings. Nothing is deleted, so it's reversible.
+- Nobody reviews the queue unless you do. Check it on a schedule.
+
+## Legal pages
+
+`/terms` and `/privacy` are linked from sign-up and the Profile tab. They describe what the app actually does (what's collected, retention, deletion, Google as a data source), but they are **drafts, not legal advice**. While `LEGAL_DRAFT = true` in `client/src/legal.ts` they show a banner. Replace `OPERATOR_NAME`, `CONTACT_EMAIL` and `GOVERNING_LAW`, confirm `MINIMUM_AGE` and `BACKUP_RETENTION_DAYS`, get them reviewed, then flip the flag.
+
+## Deployment and backups
+
+See `docs/DEPLOY.md` for the settings table, first deploy, restore, and a launch checklist. In short: one instance (SQLite), a persistent volume at `/data`, HTTPS in front. `npm run backup` writes a consistent snapshot (`VACUUM INTO`) plus the avatars into `BACKUP_DIR`, keeping the newest `BACKUP_KEEP` (default 14). Run it from cron and copy the result off the machine.

@@ -190,13 +190,13 @@ describe('profile settings', () => {
     const file = join(dir, 'test.db');
     try {
       let db = openDatabase(file);
-      const agent1 = request.agent(createApp({ db, uploadDir: dir }));
+      const agent1 = request.agent(createApp({ db, uploadDir: dir, inviteOnly: false }));
       await agent1.post('/api/auth/signup').send({ email: 'restart@example.com', password: 'longenough', displayName: 'R' }).expect(201);
       await agent1.patch('/api/profile').send({ activityLevel: 'light' }).expect(200);
       db.close();
 
       db = openDatabase(file); // re-running migrations must be a no-op
-      const agent2 = request.agent(createApp({ db, uploadDir: dir }));
+      const agent2 = request.agent(createApp({ db, uploadDir: dir, inviteOnly: false }));
       await agent2.post('/api/auth/login').send({ email: 'restart@example.com', password: 'longenough' }).expect(200);
       expect((await agent2.get('/api/profile')).body.profile.activityLevel).toBe('light');
       db.close();

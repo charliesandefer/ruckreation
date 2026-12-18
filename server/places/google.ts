@@ -1,35 +1,24 @@
-import type { PhotoResult, PlacesClient, RawPlace, SearchRequest } from './types.ts';
+import type { PlaceDetails, PlacesClient, RawPlace, SearchRequest } from './types.ts';
 
 const BASE = 'https://places.googleapis.com/v1';
 
-// Fields requested from Text Search. Billing is per request at the highest tier among the
-// fields asked for; rating / userRatingCount / priceLevel put every search in the Enterprise
-// tier. websiteUri is in that same tier, so it costs nothing extra. We avoid the Atmosphere
-// fields (editorialSummary, reviews), which cost more.
+// Fields requested from Text Search. This is used only to screen listings during ingestion
+// (rating and review count are looked at and thrown away, never stored). Rating fields put the
+// search in the Enterprise billing tier; nothing here is saved except the id and coordinates.
 export const SEARCH_FIELD_MASK = [
   'places.id',
   'places.displayName',
-  'places.formattedAddress',
   'places.location',
   'places.rating',
   'places.userRatingCount',
-  'places.priceLevel',
-  'places.types',
   'places.businessStatus',
-  'places.photos',
-  'places.websiteUri',
 ].join(',');
 
-const PRICE_LEVELS: Record<string, number> = {
-  PRICE_LEVEL_FREE: 0,
-  PRICE_LEVEL_INEXPENSIVE: 1,
-  PRICE_LEVEL_MODERATE: 2,
-  PRICE_LEVEL_EXPENSIVE: 3,
-  PRICE_LEVEL_VERY_EXPENSIVE: 4,
-};
+// Fields requested live for a card. Without ratings every field is in the cheaper Pro tier.
+export const DETAILS_FIELDS_BASIC = ['id', 'displayName', 'formattedAddress'];
+export const DETAILS_FIELDS_RATINGS = [...DETAILS_FIELDS_BASIC, 'rating', 'userRatingCount', 'websiteUri'];
 
-const PHOTO_NAME_RE = /^places\/[\w-]+\/photos\/[\w-]+$/;
-const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const PLACE_ID_RE = /^[\w-]{1,300}$/;
 
 export class PlacesApiError extends Error {
   status: number;
@@ -46,10 +35,7 @@ interface GooglePlace {
   location?: { latitude?: number; longitude?: number };
   rating?: number;
   userRatingCount?: number;
-  priceLevel?: string;
-  types?: string[];
   businessStatus?: string;
-  photos?: { name?: string }[];
   websiteUri?: string;
 }
 
@@ -61,16 +47,23 @@ export function parseGooglePlace(p: GooglePlace): RawPlace | null {
   return {
     googlePlaceId: p.id,
     name,
-    address: p.formattedAddress ?? null,
     latitude: lat,
     longitude: lng,
     rating: typeof p.rating === 'number' ? p.rating : null,
     reviewCount: p.userRatingCount ?? 0,
-    priceLevel: p.priceLevel !== undefined && p.priceLevel in PRICE_LEVELS ? PRICE_LEVELS[p.priceLevel] : null,
-    photoName: p.photos?.[0]?.name ?? null,
-    websiteUrl: p.websiteUri && /^https?:\/\//i.test(p.websiteUri) ? p.websiteUri : null,
-    types: p.types ?? [],
     businessStatus: p.businessStatus ?? null,
+  };
+}
+
+export function parseGoogleDetails(p: GooglePlace): PlaceDetails | null {
+  const name = p.displayName?.text;
+  if (!name) return null;
+  return {
+    name,
+    address: p.formattedAddress ?? null,
+    rating: typeof p.rating === 'number' ? p.rating : null,
+    reviewCount: p.userRatingCount ?? 0,
+    websiteUrl: p.websiteUri && /^https?:\/\//i.test(p.websiteUri) ? p.websiteUri : null,
   };
 }
 
@@ -108,22 +101,15 @@ export class GooglePlacesClient implements PlacesClient {
     return (body.places ?? []).map(parseGooglePlace).filter((p): p is RawPlace => p !== null);
   }
 
-  async getPhoto(photoName: string, maxWidthPx: number): Promise<PhotoResult> {
-    if (!PHOTO_NAME_RE.test(photoName)) throw new PlacesApiError(400, 'Invalid photo reference');
-    // skipHttpRedirect makes Google answer with the image URL instead of redirecting, so the
-    // API key header is never forwarded to a CDN host. Only this first call is billed.
-    const meta = await this.#fetch(`${BASE}/${photoName}/media?maxWidthPx=${maxWidthPx}&skipHttpRedirect=true`, {
-      headers: { 'X-Goog-Api-Key': this.#apiKey },
+  async getDetails(googlePlaceId: string, opts: { ratings: boolean }): Promise<PlaceDetails | null> {
+    if (!PLACE_ID_RE.test(googlePlaceId)) throw new PlacesApiError(400, 'Invalid place id');
+    const fields = (opts.ratings ? DETAILS_FIELDS_RATINGS : DETAILS_FIELDS_BASIC).join(',');
+    const res = await this.#fetch(`${BASE}/places/${encodeURIComponent(googlePlaceId)}`, {
+      headers: { 'X-Goog-Api-Key': this.#apiKey, 'X-Goog-FieldMask': fields },
     });
-    const info = (await meta.json().catch(() => ({}))) as { photoUri?: string; error?: { message?: string } };
-    if (!meta.ok || !info.photoUri) throw new PlacesApiError(meta.status || 502, info.error?.message ?? 'No photo available');
-    if (!info.photoUri.startsWith('https://')) throw new PlacesApiError(502, 'Unexpected photo location');
-
-    const img = await this.#fetch(info.photoUri);
-    const contentType = img.headers.get('content-type') ?? '';
-    if (!img.ok || !contentType.startsWith('image/')) throw new PlacesApiError(502, 'Photo download failed');
-    const bytes = Buffer.from(await img.arrayBuffer());
-    if (bytes.length > MAX_PHOTO_BYTES) throw new PlacesApiError(502, 'Photo too large');
-    return { bytes, contentType };
+    if (res.status === 404) return null;
+    const body = (await res.json().catch(() => ({}))) as GooglePlace & { error?: { message?: string } };
+    if (!res.ok) throw new PlacesApiError(res.status, body.error?.message ?? `Places API error ${res.status}`);
+    return parseGoogleDetails(body);
   }
 }

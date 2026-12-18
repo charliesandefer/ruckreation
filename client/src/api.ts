@@ -50,11 +50,15 @@ export type LocationInput =
 
 export const api = {
   me: () => request<Me>('GET', '/api/auth/me'),
-  signup: (body: { email: string; password: string; displayName: string }) => request<Me>('POST', '/api/auth/signup', body),
+  signupInfo: () => request<{ inviteOnly: boolean }>('GET', '/api/auth/signup-info'),
+  signup: (body: { email: string; password: string; displayName: string; inviteCode?: string }) => request<Me>('POST', '/api/auth/signup', body),
   login: (body: { email: string; password: string }) => request<Me>('POST', '/api/auth/login', body),
   forgotPassword: (email: string) => request<{ message: string }>('POST', '/api/auth/forgot', { email }),
   resetPassword: (token: string, password: string) => request<void>('POST', '/api/auth/reset', { token, password }),
   deleteAccount: (password: string) => request<void>('DELETE', '/api/auth/account', { password }),
+  verifyEmail: (token: string) => request<void>('POST', '/api/auth/verify-email', { token }),
+  resendVerification: () => request<{ message: string }>('POST', '/api/auth/resend-verification'),
+  report: (body: { userId: number; reason: string; activityId?: number; note?: string }) => request<{ ok: true }>('POST', '/api/reports', body),
   logout: () => request<void>('POST', '/api/auth/logout'),
   updateProfile: (patch: ProfilePatch) => request<Me>('PATCH', '/api/profile', patch),
   setLocation: (loc: LocationInput) => request<Me>('PUT', '/api/profile/location', loc),

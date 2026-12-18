@@ -5,10 +5,8 @@ import { haversineKm } from './geo.ts';
  * is passed in, so it can be tested with constructed inputs.
  *
  * score = w.preference * preference     (0..1)  how much the user likes the activity's categories
- *       + w.quality    * quality        (0..1)  review-adjusted rating of the activity
  *       + w.distance   * proximity      (0..1)  1 at the user's location, 0 at the max distance
  *       + w.learned    * learned        (-1..1) what likes/passes say about this user
- *       + w.trending   * trending       (0|1)   small bump
  *       - budget penalty                        grows with how far price exceeds budget
  *
  * Hard rules: nothing beyond the max distance; nothing whose every category the user rated
@@ -18,27 +16,20 @@ import { haversineKm } from './geo.ts';
 
 export interface Weights {
   preference: number;
-  quality: number;
   distance: number;
   learned: number;
-  trending: number;
 }
 
 export const DEFAULT_WEIGHTS: Weights = {
-  preference: 0.3,
-  quality: 0.25,
-  distance: 0.15,
-  learned: 0.2,
-  trending: 0.05,
+  preference: 0.45,
+  distance: 0.2,
+  learned: 0.3,
 };
 
 export const DEFAULT_MAX_DISTANCE_KM = 40; // ~25 miles
 /** Penalty per squared price level over budget: 1 level over = 0.08, 2 = 0.32, 3 = 0.72. */
 export const BUDGET_PENALTY_PER_SQ_LEVEL = 0.08;
 export const UNRATED_PREFERENCE = 2; // a category the user somehow never rated counts as "it's fine"
-
-export const QUALITY_FLOOR = 3.5; // adjusted rating at/below this scores 0
-export const QUALITY_CEILING = 5; // ...and at 5.0 scores 1
 
 /** Likes needed (net of passes) before behavior overrides a 0 rating: see zeroFilterOverride. */
 export const ZERO_OVERRIDE_AFFINITY = 0.3;
@@ -47,10 +38,8 @@ export interface PlaceOption {
   placeId: number;
   latitude: number;
   longitude: number;
-  /** Bayesian-adjusted rating of this place. */
-  adjustedRating: number;
-  /** Google's 0..4 scale, or null when Google doesn't say. */
-  priceLevel: number | null;
+  /** 0 = the best-reviewed listing found for this activity when the area was last refreshed. */
+  position: number;
 }
 
 export interface Candidate {
@@ -59,8 +48,6 @@ export interface Candidate {
   categories: string[];
   /** Catalog's typical cost tier, 1..4. */
   costLevel: number;
-  adjustedRating: number;
-  trending: boolean;
   places: PlaceOption[];
 }
 
@@ -158,9 +145,6 @@ export function learnedScore(c: Candidate, a: Affinities): number {
 
 // --- Components ----------------------------------------------------------------------------
 
-export const qualityScore = (adjusted: number) =>
-  clamp((adjusted - QUALITY_FLOOR) / (QUALITY_CEILING - QUALITY_FLOOR), 0, 1);
-
 export const proximityScore = (distanceKm: number, maxKm: number) => clamp(1 - distanceKm / maxKm, 0, 1);
 
 const ratingOf = (prefs: Record<string, number>, category: string) => prefs[category] ?? UNRATED_PREFERENCE;
@@ -174,9 +158,9 @@ export function preferenceScore(categories: string[], prefs: Record<string, numb
   return (0.5 * max + 0.5 * mean) / 4;
 }
 
-/** The effective price tier (1..4) of an activity at a given place. */
-export function effectivePrice(costLevel: number, place: PlaceOption): number {
-  return clamp(place.priceLevel ?? costLevel, 1, 4); // Google's 0 ("free") shows as $
+/** The price tier (1..4) of an activity: the catalog's typical cost (Google's price levels aren't stored). */
+export function effectivePrice(costLevel: number): number {
+  return clamp(costLevel, 1, 4);
 }
 
 export function budgetPenalty(price: number, budgetLevel: number | null): number {
@@ -203,10 +187,8 @@ export function isBlockedByZeroRating(c: Candidate, prefs: Record<string, number
 
 export interface ScoreParts {
   preference: number;
-  quality: number;
   proximity: number;
   learned: number;
-  trending: number;
   budgetPenalty: number;
 }
 
@@ -215,7 +197,7 @@ export interface Ranked {
   /** The specific business shown on the card. */
   place: PlaceOption;
   distanceKm: number;
-  /** Effective price tier 1..4 at that business. */
+  /** Price tier 1..4 (the catalog's typical cost). */
   price: number;
   score: number;
   parts: ScoreParts;
@@ -227,15 +209,16 @@ export interface RankOptions {
 }
 
 /**
- * Pick the business to feature for this user: good reviews, but close. (An activity might have
- * a 4.8 place 30 km away and a 4.6 place 2 km away; the closer one is the better card.)
+ * Pick the business to feature for this user: well reviewed, but close. (An activity might have
+ * a top listing 30 km away and a runner-up 2 km away; the closer one is the better card.)
+ * "Well reviewed" is just the stored order: ratings themselves are never kept.
  */
 export function pickPlace(c: Candidate, user: UserInput, maxKm: number): { place: PlaceOption; distanceKm: number } | null {
   let best: { place: PlaceOption; distanceKm: number; s: number } | null = null;
   for (const place of c.places) {
     const d = haversineKm(user, place);
     if (d > maxKm) continue;
-    const s = 0.6 * qualityScore(place.adjustedRating) + 0.4 * proximityScore(d, maxKm);
+    const s = 0.6 * (1 - place.position / Math.max(1, c.places.length)) + 0.4 * proximityScore(d, maxKm);
     if (!best || s > best.s || (s === best.s && place.placeId < best.place.placeId)) best = { place, distanceKm: d, s };
   }
   return best && { place: best.place, distanceKm: best.distanceKm };
@@ -252,21 +235,17 @@ export function rank(candidates: Candidate[], user: UserInput, signals: Signal[]
     const picked = pickPlace(c, user, maxKm);
     if (!picked) continue; // nothing in range
 
-    const price = effectivePrice(c.costLevel, picked.place);
+    const price = effectivePrice(c.costLevel);
     const parts: ScoreParts = {
       preference: preferenceScore(c.categories, user.preferences),
-      quality: qualityScore(c.adjustedRating),
       proximity: proximityScore(picked.distanceKm, maxKm),
       learned: learnedScore(c, affinities),
-      trending: c.trending ? 1 : 0,
       budgetPenalty: budgetPenalty(price, user.budgetLevel),
     };
     const score =
       w.preference * parts.preference +
-      w.quality * parts.quality +
       w.distance * parts.proximity +
-      w.learned * parts.learned +
-      w.trending * parts.trending -
+      w.learned * parts.learned -
       parts.budgetPenalty;
     out.push({ candidate: c, place: picked.place, distanceKm: picked.distanceKm, price, score, parts });
   }

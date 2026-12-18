@@ -12,10 +12,12 @@ import { ProfileError } from './profiles.ts';
 import { describeZodError } from './validation.ts';
 import { searchCities } from './cities.ts';
 import { FeedError } from './feed.ts';
-import { feedRoutes, placePhotoRoutes } from './routes/feed.ts';
+import { feedRoutes } from './routes/feed.ts';
 import { activityRoutes } from './routes/activities.ts';
 import { eventRoutes } from './routes/events.ts';
 import { DEFAULT_CONFIG } from './places/config.ts';
+import { ModerationError } from './moderation.ts';
+import { reportRoutes } from './routes/reports.ts';
 import { AuthError } from './accounts.ts';
 import type { Mailer } from './mailer.ts';
 import type { AuthLimits } from './rateLimit.ts';
@@ -31,7 +33,6 @@ export interface AppOptions {
   /** Ticketmaster events service; without it the Activities tab simply has no events. */
   events?: EventsService;
   /** Where proxied place photos are cached on disk. Never served directly. */
-  photoDir?: string;
   /** Built client to serve (production). Omit in dev, where Vite serves it. */
   clientDir?: string;
   secureCookies?: boolean;
@@ -41,11 +42,15 @@ export interface AppOptions {
   appUrl?: string | null;
   /** Sign-in/reset attempt limits per address. Omit for none. */
   authLimits?: AuthLimits;
+  /** Hold new accounts until they confirm their email. Default: on whenever email can be sent. */
+  emailVerification?: boolean;
+  /** Sign-up needs an invite code from `npm run invites`. Default: on. */
+  inviteOnly?: boolean;
 }
 
-export function createApp({ db, uploadDir, places, events, photoDir, clientDir, secureCookies = false, mailer, appUrl, authLimits }: AppOptions) {
+export function createApp({ db, uploadDir, places, events, clientDir, secureCookies = false, mailer, appUrl, authLimits, emailVerification, inviteOnly = true }: AppOptions) {
+  const verifyEmails = (emailVerification ?? true) && Boolean(mailer && appUrl);
   const svc = places ?? new PlacesService(db, null, DEFAULT_CONFIG);
-  const photos = photoDir ?? join(uploadDir, '..', 'place-photos');
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -60,12 +65,23 @@ export function createApp({ db, uploadDir, places, events, photoDir, clientDir, 
   });
   app.use(sessionMiddleware(db, secureCookies));
 
-  app.use('/api/auth', authRoutes(db, secureCookies, { uploadDir, mailer, appUrl, limits: authLimits, now: () => svc.now() }));
+  // When confirmation emails can be sent, an account must confirm its address before using the app.
+  if (verifyEmails) {
+    const open = (path: string) => !path.startsWith('/api/') || path.startsWith('/api/auth/') || ['/api/health', '/api/categories', '/api/cities'].includes(path);
+    app.use((req, res, next) => {
+      if (req.userId == null || open(req.path)) return next();
+      const row = db.prepare('SELECT email_verified_at FROM users WHERE id = ?').get(req.userId) as { email_verified_at: string | null } | undefined;
+      if (row?.email_verified_at) return next();
+      res.status(403).json({ error: 'Please confirm your email address to continue.', code: 'email_unverified' });
+    });
+  }
+
+  app.use('/api/auth', authRoutes(db, secureCookies, { uploadDir, mailer, appUrl, limits: authLimits, verification: verifyEmails, inviteOnly, now: () => svc.now() }));
   app.use('/api/profile', profileRoutes(db, uploadDir));
   app.use('/api/feed', feedRoutes(svc));
   app.use('/api/activities', activityRoutes(svc, events));
   app.use('/api/events', eventRoutes(svc));
-  app.use('/api/places', placePhotoRoutes(svc, photos));
+  app.use('/api/reports', reportRoutes(db));
   app.get('/api/categories', (_req, res) => {
     res.json(CATEGORIES);
   });
@@ -94,6 +110,8 @@ export function createApp({ db, uploadDir, places, events, photoDir, clientDir, 
       res.status(400).json(describeZodError(err));
     } else if (err instanceof ProfileError) {
       res.status(err.status).json({ error: err.message, fields: err.fields });
+    } else if (err instanceof ModerationError) {
+      res.status(err.status).json({ error: err.message });
     } else if (err instanceof AuthError) {
       res.status(err.status).json({ error: err.message, fields: err.fields });
     } else if (err instanceof FeedError) {

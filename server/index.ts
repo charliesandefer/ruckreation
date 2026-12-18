@@ -16,7 +16,6 @@ const isProd = process.env.NODE_ENV === 'production';
 const port = Number(process.env.PORT ?? 3001);
 const dbFile = resolve(root, process.env.DATABASE_FILE ?? 'data/ruckreation.db');
 const uploadDir = resolve(root, process.env.UPLOAD_DIR ?? 'data/uploads');
-const photoDir = resolve(root, process.env.PHOTO_CACHE_DIR ?? 'data/place-photos');
 const secureCookies = process.env.SECURE_COOKIES ? process.env.SECURE_COOKIES === 'true' : isProd;
 
 const db = openDatabase(dbFile);
@@ -43,12 +42,12 @@ const app = createApp({
   uploadDir,
   places,
   events,
-  photoDir,
   clientDir: isProd ? join(root, 'dist/client') : undefined,
   secureCookies,
   mailer,
   appUrl,
   authLimits: process.env.AUTH_RATE_LIMIT === 'off' ? undefined : DEFAULT_AUTH_LIMITS,
+  inviteOnly: process.env.INVITE_ONLY !== 'off',
 });
 
 if (places.available && config.schedulerEnabled) startScheduler(places);

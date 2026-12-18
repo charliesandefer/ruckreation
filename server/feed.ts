@@ -19,8 +19,6 @@ interface ActivityRow {
   name: string;
   blurb: string | null;
   cost_level: number;
-  adjusted_rating: number;
-  trending: number;
 }
 
 function categoriesByTemplate(db: DB): Map<string, string[]> {
@@ -37,7 +35,7 @@ function categoriesByTemplate(db: DB): Map<string, string[]> {
 export function loadCandidates(db: DB, areaId: number, userId: number): NamedCandidate[] {
   const rows = db
     .prepare(
-      `SELECT a.id, a.template_id, t.name, t.blurb, t.cost_level, a.adjusted_rating, a.trending
+      `SELECT a.id, a.template_id, t.name, t.blurb, t.cost_level
        FROM activities a JOIN activity_templates t ON t.id = a.template_id
        WHERE a.area_id = ? AND a.active = 1 AND t.active = 1
          AND NOT EXISTS (SELECT 1 FROM user_activity_responses r WHERE r.user_id = ? AND r.activity_id = a.id)`,
@@ -46,7 +44,7 @@ export function loadCandidates(db: DB, areaId: number, userId: number): NamedCan
 
   const cats = categoriesByTemplate(db);
   const placesStmt = db.prepare(
-    `SELECT p.id, p.latitude, p.longitude, ap.adjusted_rating, p.price_level
+    `SELECT p.id, p.latitude, p.longitude, ap.position
      FROM activity_places ap JOIN places p ON p.id = ap.place_id
      WHERE ap.activity_id = ? ORDER BY ap.position`,
   );
@@ -57,23 +55,19 @@ export function loadCandidates(db: DB, areaId: number, userId: number): NamedCan
     blurb: r.blurb,
     categories: cats.get(r.template_id) ?? [],
     costLevel: r.cost_level,
-    adjustedRating: r.adjusted_rating,
-    trending: r.trending === 1,
     places: (
       placesStmt.all(r.id) as {
         id: number;
         latitude: number;
         longitude: number;
-        adjusted_rating: number;
-        price_level: number | null;
+        position: number;
       }[]
     ).map(
       (p): PlaceOption => ({
         placeId: p.id,
         latitude: p.latitude,
         longitude: p.longitude,
-        adjustedRating: p.adjusted_rating,
-        priceLevel: p.price_level,
+        position: p.position,
       }),
     ),
   }));
@@ -111,26 +105,26 @@ const locality = (address: string | null) => {
   return parts.length >= 3 ? parts[parts.length - 3] : null;
 };
 
-function buildCard(db: DB, r: Ranked, now: Date): FeedCard {
+/**
+ * The card for the top-ranked activity. The featured business's name, address and Google rating
+ * are looked up live for this request (and not stored); if that lookup fails, the card still
+ * works and simply names no business.
+ */
+async function buildCard(svc: PlacesService, r: Ranked, now: Date): Promise<FeedCard> {
+  const { db } = svc;
   const c = r.candidate as NamedCandidate;
-  const place = db
-    .prepare('SELECT name, address, rating, review_count FROM places WHERE id = ?')
-    .get(r.place.placeId) as { name: string; address: string | null; rating: number | null; review_count: number };
+  const googleId = (db.prepare('SELECT google_place_id FROM places WHERE id = ?').get(r.place.placeId) as { google_place_id: string })
+    .google_place_id;
+  const place = (await svc.details([googleId])).get(googleId) ?? null;
 
-  // Prefer the featured business's photo; otherwise the next-best business that has one.
-  const photoRow = db
-    .prepare(
-      `SELECT p.id FROM activity_places ap JOIN places p ON p.id = ap.place_id
-       WHERE ap.activity_id = ? AND p.photo_name IS NOT NULL
-       ORDER BY (p.id = ?) DESC, ap.position LIMIT 1`,
-    )
-    .get(c.activityId, r.place.placeId) as { id: number } | undefined;
-
-  const where = locality(place.address);
-  const second =
-    place.rating != null
-      ? `${place.name} is rated ${place.rating.toFixed(1)}★ from ${place.review_count.toLocaleString('en-US')} reviews${where ? ` in ${where}` : ''}.`
-      : `${place.name}${where ? ` in ${where}` : ''} is a good place to start.`;
+  let second = '';
+  if (place) {
+    const where = locality(place.address);
+    second =
+      place.rating != null
+        ? `${place.name} is rated ${place.rating.toFixed(1)}★ on Google from ${place.reviewCount.toLocaleString('en-US')} reviews${where ? ` in ${where}` : ''}.`
+        : `${place.name}${where ? ` in ${where}` : ''} is a good place to start.`;
+  }
 
   return {
     activityId: c.activityId,
@@ -139,9 +133,7 @@ function buildCard(db: DB, r: Ranked, now: Date): FeedCard {
     categories: c.categories.map((s) => CATEGORY_NAME.get(s) ?? s),
     distanceMiles: kmToMiles(r.distanceKm),
     priceLevel: r.price,
-    trending: c.trending,
-    place: { name: place.name, rating: place.rating, reviewCount: place.review_count },
-    photoUrl: photoRow ? `/api/places/${photoRow.id}/photo` : null,
+    place: place ? { name: place.name, rating: place.rating, reviewCount: place.reviewCount } : null,
     attendance: attendanceBar(db, c.activityId, now),
   };
 }
@@ -164,7 +156,7 @@ export function rankForUser(svc: PlacesService, userId: number, areaId: number):
 }
 
 /** The user's next card (or why there isn't one). */
-export function getFeed(svc: PlacesService, userId: number): FeedState {
+export async function getFeed(svc: PlacesService, userId: number): Promise<FeedState> {
   const { db } = svc;
   const profile = getProfile(db, userId);
   if (!profile.location) return { status: 'unavailable', reason: 'no-location' };
@@ -180,7 +172,7 @@ export function getFeed(svc: PlacesService, userId: number): FeedState {
 
   const ranked = rankForUser(svc, userId, area.id);
   if (!ranked.length) return { status: 'empty', area: areaName };
-  return { status: 'ready', card: buildCard(db, ranked[0], svc.now()), remaining: ranked.length, area: areaName };
+  return { status: 'ready', card: await buildCard(svc, ranked[0], svc.now()), remaining: ranked.length, area: areaName };
 }
 
 export class FeedError extends Error {

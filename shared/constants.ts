@@ -69,7 +69,8 @@ export interface Profile {
 }
 
 export interface Me {
-  user: { id: number; email: string; createdAt: string };
+  /** `emailVerified` is false only for new accounts that haven't opened their link yet. */
+  user: { id: number; email: string; createdAt: string; emailVerified: boolean };
   profile: Profile;
 }
 
@@ -93,10 +94,8 @@ export interface FeedCard {
   distanceMiles: number;
   /** 1..4, shown as $..$$$$ */
   priceLevel: number;
-  trending: boolean;
-  place: { name: string; rating: number | null; reviewCount: number };
-  /** Our own proxy URL, or null when Google has no photo for it. */
-  photoUrl: string | null;
+  /** The featured business, looked up live from Google; null when that lookup wasn't possible. */
+  place: { name: string; rating: number | null; reviewCount: number } | null;
   /** The upcoming event with the most people planning to attend; null when nobody is. */
   attendance: { eventId: number; eventTitle: string; startsAt: string; count: number } | null;
 }
@@ -116,7 +115,7 @@ export interface ActivityPlace {
   distanceMiles: number | null;
   rating: number | null;
   reviewCount: number;
-  /** The business's own website when Google has one, otherwise its Google Maps page. */
+  /** Looked up live from Google for this response, never stored. Own website when known, else Google Maps. */
   link: string;
   mapsUrl: string;
 }
@@ -142,7 +141,6 @@ export interface ActivityItem {
   categories: string[];
   /** Typical cost tier from the catalog, 1..4. */
   priceLevel: number;
-  photoUrl: string | null;
   savedAt: string;
   completedAt: string | null;
   /** Completed activities only. null = not rated yet. */
@@ -150,7 +148,6 @@ export interface ActivityItem {
   wouldRepeat: boolean | null;
   /** Whether other users can see this review. Defaults to true. */
   reviewPublic: boolean;
-  places: ActivityPlace[];
   events: ActivityEvent[];
 }
 
@@ -189,9 +186,6 @@ export interface ActivityDetail {
   blurb: string | null;
   categories: string[];
   priceLevel: number;
-  photoUrl: string | null;
-  /** Google's numbers for the best places behind this activity. Not the same thing as `community`. */
-  google: { rating: number; reviewCount: number } | null;
   /** Other Ruckreation users' public ratings (the viewer's own are excluded). */
   community: CommunityRating;
   reviews: PublicReview[];

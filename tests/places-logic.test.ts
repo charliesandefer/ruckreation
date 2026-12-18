@@ -5,28 +5,15 @@ import { CATEGORIES } from '../shared/constants.ts';
 import { dedupePlaces, normalizeName } from '../server/places/dedup.ts';
 import { PRIOR_MEAN, TOP_PLACES_KEPT, adjustedRating, rateActivity } from '../server/places/rating.ts';
 import { resolveSearchTerm } from '../server/places/terms.ts';
-import {
-  MIN_NEW_REVIEWS,
-  activityGrowth,
-  markTrending,
-  median,
-  pickBaseline,
-  type Growth,
-} from '../server/places/trending.ts';
 import type { RawPlace } from '../server/places/types.ts';
 
 const raw = (id: string, name: string, o: Partial<RawPlace> = {}): RawPlace => ({
   googlePlaceId: id,
   name,
-  address: null,
   latitude: 30.27,
   longitude: -97.74,
   rating: 4.5,
   reviewCount: 100,
-  priceLevel: null,
-  photoName: null,
-  websiteUrl: null,
-  types: [],
   businessStatus: 'OPERATIONAL',
   ...o,
 });
@@ -122,80 +109,6 @@ describe('de-duplication', () => {
     const survivors = new Set(unique.map((u) => u.googlePlaceId));
     for (const p of input) expect(survivors.has(canonicalId.get(p.googlePlaceId)!)).toBe(true);
     expect(unique).toHaveLength(2);
-  });
-});
-
-describe('trending', () => {
-  const day = 86_400_000;
-  const now = new Date('2026-12-08T00:00:00Z');
-  const ago = (days: number) => new Date(now.getTime() - days * day).toISOString();
-
-  it('uses a baseline snapshot at least 1.5 days old, closest to a week', () => {
-    const snaps = [
-      { takenAt: ago(0), reviewCount: 130 },
-      { takenAt: ago(1), reviewCount: 125 },
-      { takenAt: ago(3), reviewCount: 120 },
-      { takenAt: ago(6.5), reviewCount: 110 },
-      { takenAt: ago(20), reviewCount: 80 },
-    ];
-    expect(pickBaseline(snaps, now)!.reviewCount).toBe(110);
-    expect(pickBaseline([{ takenAt: ago(1), reviewCount: 1 }, { takenAt: ago(0), reviewCount: 2 }], now)).toBeNull();
-    expect(pickBaseline([], now)).toBeNull();
-  });
-
-  it('measures relative growth per day, ignoring places with no history', () => {
-    const g = activityGrowth(
-      [
-        { current: 200, snapshots: [{ takenAt: ago(7), reviewCount: 100 }] },
-        { current: 999, snapshots: [] }, // new place: no baseline, ignored
-      ],
-      now,
-    )!;
-    expect(g.delta).toBe(100);
-    expect(g.rate).toBeCloseTo(100 / 100 / 7);
-    expect(activityGrowth([{ current: 5, snapshots: [] }], now)).toBeNull();
-  });
-
-  it('never counts review decreases as negative growth', () => {
-    const g = activityGrowth([{ current: 90, snapshots: [{ takenAt: ago(7), reviewCount: 100 }] }], now)!;
-    expect(g.delta).toBe(0);
-  });
-
-  const growth = (rate: number, delta = 40): Growth => ({ rate, delta });
-  const cityOf = (rates: (Growth | null)[]) => new Map(rates.map((g, i) => [i, g] as const));
-
-  it('flags an activity growing much faster than the city median, and only that one', () => {
-    const r = markTrending(cityOf([growth(0.002), growth(0.0025), growth(0.003), growth(0.002), growth(0.0028), growth(0.02)]));
-    expect([...r].filter(([, v]) => v.trending).map(([k]) => k)).toEqual([5]);
-    expect(r.get(5)!.ratio).toBeGreaterThan(5);
-  });
-
-  it('requires a clear margin over the median, not just being above it', () => {
-    const r = markTrending(cityOf([growth(0.002), growth(0.002), growth(0.002), growth(0.002), growth(0.0025), growth(0.0027)]));
-    expect([...r.values()].some((v) => v.trending)).toBe(false);
-  });
-
-  it('requires a minimum number of new reviews, so tiny counts cannot trend', () => {
-    const r = markTrending(cityOf([growth(0.002), growth(0.002), growth(0.002), growth(0.002), growth(0.002), growth(0.05, MIN_NEW_REVIEWS - 1)]));
-    expect(r.get(5)!.trending).toBe(false);
-  });
-
-  it('flags nothing when there are too few activities to define a median', () => {
-    const r = markTrending(cityOf([growth(0.001), growth(0.05)]));
-    expect([...r.values()].some((v) => v.trending)).toBe(false);
-  });
-
-  it('never flags activities without history, and handles a city that is flat (median 0)', () => {
-    const r = markTrending(cityOf([null, growth(0, 0), growth(0, 0), growth(0, 0), growth(0, 0), growth(0.004, 12)]));
-    expect(r.get(0)).toEqual({ trending: false, ratio: null });
-    expect(r.get(5)!.trending).toBe(true); // flat city, one clear riser
-    expect(r.get(1)!.trending).toBe(false);
-  });
-
-  it('median helper', () => {
-    expect(median([])).toBe(0);
-    expect(median([3, 1, 2])).toBe(2);
-    expect(median([4, 1, 3, 2])).toBe(2.5);
   });
 });
 

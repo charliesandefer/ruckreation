@@ -5,7 +5,6 @@ import { dedupePlaces } from './dedup.ts';
 import { rateActivity } from './rating.ts';
 import { QuotaError, type PlacesService } from './service.ts';
 import { resolveSearchTerm } from './terms.ts';
-import { activityGrowth, markTrending, type Growth } from './trending.ts';
 import type { RawPlace } from './types.ts';
 
 const DAY_MS = 86_400_000;
@@ -30,7 +29,7 @@ const isOperating = (p: RawPlace) => p.businessStatus === null || p.businessStat
 
 /**
  * Fetch, clean and store one area's data: one Text Search per active catalog template,
- * then de-duplicate, rate, snapshot and (re)compute trending. Templates whose search fails
+ * then de-duplicate and keep the best few place ids per activity. Templates whose search fails
  * keep their previous data. Safe to call repeatedly; concurrent calls for an area are ignored.
  */
 export async function ingestArea(svc: PlacesService, areaId: number, concurrency = 4): Promise<IngestResult> {
@@ -99,44 +98,24 @@ export async function ingestArea(svc: PlacesService, areaId: number, concurrency
     // 3. Write everything for this area in one transaction.
     transaction(db, () => {
       const placeRowId = new Map<string, number>();
+      // The only Google content that touches the database: the place id and its coordinates.
       const upsertPlace = db.prepare(
-        `INSERT INTO places (google_place_id, name, address, latitude, longitude, rating, review_count, price_level, photo_name, website_url, types, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(google_place_id) DO UPDATE SET name = excluded.name, address = excluded.address,
-           latitude = excluded.latitude, longitude = excluded.longitude, rating = excluded.rating,
-           review_count = excluded.review_count, price_level = excluded.price_level,
-           photo_name = excluded.photo_name, website_url = excluded.website_url,
-           types = excluded.types, updated_at = excluded.updated_at
+        `INSERT INTO places (google_place_id, latitude, longitude, updated_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(google_place_id) DO UPDATE SET latitude = excluded.latitude,
+           longitude = excluded.longitude, updated_at = excluded.updated_at
          RETURNING id`,
       );
-      const snapshot = db.prepare(
-        'INSERT OR IGNORE INTO place_snapshots (place_id, taken_at, rating, review_count) VALUES (?, ?, ?, ?)',
-      );
       for (const p of unique) {
-        const row = upsertPlace.get(
-          p.googlePlaceId,
-          p.name,
-          p.address,
-          p.latitude,
-          p.longitude,
-          p.rating,
-          p.reviewCount,
-          p.priceLevel,
-          p.photoName,
-          p.websiteUrl,
-          JSON.stringify(p.types),
-          nowIso,
-        ) as { id: number };
+        const row = upsertPlace.get(p.googlePlaceId, p.latitude, p.longitude, nowIso) as { id: number };
         placeRowId.set(p.googlePlaceId, row.id);
-        snapshot.run(row.id, nowIso, p.rating, p.reviewCount);
       }
       result.placesStored = unique.length;
 
       const upsertActivity = db.prepare(
-        `INSERT INTO activities (area_id, template_id, adjusted_rating, review_total, place_count, active, computed_at)
-         VALUES (?, ?, ?, ?, ?, 1, ?)
-         ON CONFLICT(area_id, template_id) DO UPDATE SET adjusted_rating = excluded.adjusted_rating,
-           review_total = excluded.review_total, place_count = excluded.place_count, active = 1,
+        `INSERT INTO activities (area_id, template_id, place_count, active, computed_at)
+         VALUES (?, ?, ?, 1, ?)
+         ON CONFLICT(area_id, template_id) DO UPDATE SET place_count = excluded.place_count, active = 1,
            computed_at = excluded.computed_at
          RETURNING id`,
       );
@@ -151,7 +130,8 @@ export async function ingestArea(svc: PlacesService, areaId: number, concurrency
           const u = uniqueById.get(winner)!;
           list.push(u as RawPlace & { rating: number });
         }
-        const { rating, kept, reviewTotal } = rateActivity(list.map((p) => ({ ...p, rating: p.rating, reviewCount: p.reviewCount })));
+        // Ratings are used here only to pick and order the few best listings; the order is kept, the numbers aren't.
+        const { kept } = rateActivity(list.map((p) => ({ ...p, rating: p.rating, reviewCount: p.reviewCount })));
         if (!kept.length) {
           db.prepare('UPDATE activities SET active = 0, computed_at = ? WHERE area_id = ? AND template_id = ?').run(
             nowIso,
@@ -160,17 +140,16 @@ export async function ingestArea(svc: PlacesService, areaId: number, concurrency
           );
           continue;
         }
-        const act = upsertActivity.get(areaId, templateId, rating, reviewTotal, list.length, nowIso) as { id: number };
+        const act = upsertActivity.get(areaId, templateId, list.length, nowIso) as { id: number };
         db.prepare('DELETE FROM activity_places WHERE activity_id = ?').run(act.id);
         const link = db.prepare(
-          'INSERT INTO activity_places (activity_id, place_id, position, adjusted_rating) VALUES (?, ?, ?, ?)',
+          'INSERT INTO activity_places (activity_id, place_id, position) VALUES (?, ?, ?)',
         );
-        kept.forEach((k, i) => link.run(act.id, placeRowId.get(k.place.googlePlaceId)!, i, k.adjusted));
+        kept.forEach((k, i) => link.run(act.id, placeRowId.get(k.place.googlePlaceId)!, i));
       }
     });
 
-    // 4. Trending, from the snapshot history.
-    updateTrending(db, areaId, now);
+    // 4. Drop anything not refreshed inside Google's coordinate-caching window.
     purgeStalePlaces(db, now, svc.config.retentionDays);
 
     const count = db.prepare('SELECT COUNT(*) AS n FROM activities WHERE area_id = ? AND active = 1').get(areaId) as { n: number };
@@ -197,35 +176,9 @@ export async function ingestArea(svc: PlacesService, areaId: number, concurrency
   }
 }
 
-/** Recompute `trending` for every active activity in an area from cached snapshots. */
-export function updateTrending(db: DB, areaId: number, now: Date) {
-  const activities = db.prepare('SELECT id FROM activities WHERE area_id = ? AND active = 1').all(areaId) as { id: number }[];
-  const placesOf = db.prepare(
-    `SELECT p.id, p.review_count FROM activity_places ap JOIN places p ON p.id = ap.place_id WHERE ap.activity_id = ?`,
-  );
-  const snapshotsOf = db.prepare('SELECT taken_at, review_count FROM place_snapshots WHERE place_id = ?');
-
-  const growth = new Map<number, Growth | null>();
-  for (const a of activities) {
-    const places = (placesOf.all(a.id) as { id: number; review_count: number }[]).map((p) => ({
-      current: p.review_count,
-      snapshots: (snapshotsOf.all(p.id) as { taken_at: string; review_count: number }[]).map((s) => ({
-        takenAt: s.taken_at,
-        reviewCount: s.review_count,
-      })),
-    }));
-    growth.set(a.id, activityGrowth(places, now));
-  }
-  const result = markTrending(growth);
-  const update = db.prepare('UPDATE activities SET trending = ?, trend_ratio = ? WHERE id = ?');
-  transaction(db, () => {
-    for (const [id, r] of result) update.run(r.trending ? 1 : 0, r.ratio, id);
-  });
-}
-
 /**
  * Google only lets coordinates be cached for 30 days, so anything not refreshed within the
- * retention window is deleted (snapshots cascade). Activities left with no places go inactive.
+ * retention window is deleted. Activities left with no places go inactive.
  */
 export function purgeStalePlaces(db: DB, now: Date, retentionDays: number) {
   const cutoff = new Date(now.getTime() - retentionDays * DAY_MS).toISOString();

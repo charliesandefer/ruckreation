@@ -8,6 +8,8 @@ import { DiscoverPage } from './pages/DiscoverPage.tsx';
 import { ActivitiesPage } from './pages/ActivitiesPage.tsx';
 import { ActivityDetailPage } from './pages/ActivityDetailPage.tsx';
 import { EventPage } from './pages/EventPage.tsx';
+import { PrivacyPage, TermsPage } from './pages/LegalPages.tsx';
+import { VerifyEmailPage, VerifyGate } from './pages/VerifyPages.tsx';
 import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordPages.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
 import { CompassIcon, ListIcon, UserIcon } from './components/icons.tsx';
@@ -24,13 +26,25 @@ export function App() {
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/signup" element={<AuthPage mode="signup" />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
+        </>
+      ) : !me.user.emailVerified ? (
+        <>
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="*" element={<VerifyGate />} />
         </>
       ) : !me.profile.onboardingCompleted ? (
         <>
           <Route path="/onboarding" element={<OnboardingPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="*" element={<Navigate to="/onboarding" replace />} />
         </>
       ) : (
@@ -43,6 +57,9 @@ export function App() {
             <Route path="/profile" element={<SettingsPage />} />
           </Route>
           <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="*" element={<Navigate to="/discover" replace />} />
         </>
       )}

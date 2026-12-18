@@ -8,7 +8,12 @@ export interface PlacesConfig {
   searchRadiusM: number;
   /** Hard stops on billed Google requests per calendar month (UTC). */
   monthlySearchCap: number;
-  monthlyPhotoCap: number;
+  /** Hard stop on live place-details lookups per calendar month: each card view can cost one. */
+  monthlyDetailsCap: number;
+  /** Fetch Google's rating and website with each card. Off keeps lookups in the cheaper tier. */
+  detailsRatings: boolean;
+  /** Businesses looked up live on an activity's detail page (one billed lookup each). */
+  detailPlaces: number;
   /** Brand-new areas a first-time visitor may trigger per day (stops signup spam from burning quota). */
   maxNewAreasPerDay: number;
   /** Delete places not seen in this many days (Google caps how long coordinates may be cached). */
@@ -31,7 +36,9 @@ export function loadPlacesConfig(env: NodeJS.ProcessEnv = process.env): PlacesCo
     activeWindowDays: num(env.PLACES_ACTIVE_WINDOW_DAYS, 14),
     searchRadiusM: num(env.PLACES_SEARCH_RADIUS_M, 30_000),
     monthlySearchCap: num(env.PLACES_MONTHLY_SEARCH_CAP, 900),
-    monthlyPhotoCap: num(env.PLACES_MONTHLY_PHOTO_CAP, 900),
+    monthlyDetailsCap: num(env.PLACES_MONTHLY_DETAILS_CAP, 900),
+    detailsRatings: env.PLACES_DETAILS_RATINGS !== 'off',
+    detailPlaces: num(env.PLACES_DETAIL_PLACES, 3),
     maxNewAreasPerDay: num(env.PLACES_MAX_NEW_AREAS_PER_DAY, 3),
     retentionDays: num(env.PLACES_RETENTION_DAYS, 30),
     schedulerEnabled: env.PLACES_SCHEDULER !== 'off',

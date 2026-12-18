@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import type { EventView } from '../../../shared/constants.ts';
 import { api } from '../api.ts';
 import { useAuth } from '../auth.tsx';
+import { ReportButton } from '../components/ReportButton.tsx';
 import { UserChip } from '../components/UserChip.tsx';
 
 const when = (iso: string) =>
@@ -81,6 +82,7 @@ export function EventPage() {
                 {ev.attendees.map((u) => (
                   <li key={u.id}>
                     <UserChip user={u} you={u.id === me?.user.id} />
+                    {u.id !== me?.user.id && <ReportButton userId={u.id} name={u.displayName} />}
                   </li>
                 ))}
               </ul>

@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { DISPLAY_NAME_MAX, type ActivityLevel, type Me } from '../../../shared/constants.ts';
 import { api } from '../api.ts';
 import { useAuth, useMe } from '../auth.tsx';
@@ -91,6 +92,10 @@ export function SettingsPage() {
       </section>
 
       <DeleteAccount />
+
+      <p className="muted small center">
+        <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link>
+      </p>
     </div>
   );
 }

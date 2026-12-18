@@ -3,7 +3,7 @@ import { transaction } from '../db.ts';
 import type { PlacesConfig } from './config.ts';
 import { FakePlacesClient } from './fake.ts';
 import { GooglePlacesClient } from './google.ts';
-import type { PhotoResult, PlacesClient, RawPlace, SearchRequest } from './types.ts';
+import type { PlaceDetails, PlacesClient, RawPlace, SearchRequest } from './types.ts';
 
 export class QuotaError extends Error {}
 
@@ -74,11 +74,38 @@ export class PlacesService {
     return this.client.searchText(req);
   }
 
-  async getPhoto(photoName: string, maxWidthPx: number): Promise<PhotoResult> {
-    if (!this.client) throw new Error('No Places provider configured');
-    this.reserve('photo', this.month(), this.config.monthlyPhotoCap);
-    return this.client.getPhoto(photoName, maxWidthPx);
+  /**
+   * Live details for some businesses, for the request that needs them. Nothing is kept: only
+   * identical lookups happening at the same moment share one request. A business that can't
+   * be looked up (quota reached, Google error, place gone) comes back as null, and callers show
+   * the card without it.
+   */
+  async details(googlePlaceIds: string[]): Promise<Map<string, PlaceDetails | null>> {
+    const out = new Map<string, PlaceDetails | null>();
+    const client = this.client;
+    await Promise.all(
+      [...new Set(googlePlaceIds)].map(async (id) => {
+        if (!client) return void out.set(id, null);
+        let pending = this.#lookups.get(id);
+        if (!pending) {
+          pending = (async () => {
+            this.reserve('details', this.month(), this.config.monthlyDetailsCap);
+            return client.getDetails(id, { ratings: this.config.detailsRatings });
+          })()
+            .catch((err) => {
+              if (!(err instanceof QuotaError)) console.error('[places] details lookup failed:', (err as Error).message);
+              return null;
+            })
+            .finally(() => this.#lookups.delete(id));
+          this.#lookups.set(id, pending);
+        }
+        out.set(id, await pending);
+      }),
+    );
+    return out;
   }
+
+  #lookups = new Map<string, Promise<PlaceDetails | null>>();
 }
 
 export function createPlacesService(db: DB, config: PlacesConfig): PlacesService {

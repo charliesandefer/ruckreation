@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { PASSWORD_MIN } from '../../../shared/constants.ts';
 import { api, ApiError } from '../api.ts';
 import { useAuth } from '../auth.tsx';
@@ -11,14 +11,30 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [params, setParams] = useSearchParams();
+  const [inviteOnly, setInviteOnly] = useState(false);
+  // A shared link carries the code (/signup?invite=...). It is moved into the form and removed from the address bar.
+  const [inviteCode, setInviteCode] = useState(() => params.get('invite') ?? '');
   const [fields, setFields] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const signup = mode === 'signup';
 
+  useEffect(() => {
+    if (!signup) return;
+    api.signupInfo().then((i) => setInviteOnly(i.inviteOnly), () => {});
+  }, [signup]);
+  useEffect(() => {
+    if (params.has('invite')) {
+      params.delete('invite');
+      setParams(params, { replace: true });
+    }
+  }, [params, setParams]);
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     const f: Record<string, string> = {};
+    if (signup && inviteOnly && !inviteCode.trim()) f.inviteCode = 'Enter your invite code';
     if (signup && !displayName.trim()) f.displayName = 'Tell us what to call you';
     if (!EMAIL_RE.test(email.trim())) f.email = 'Enter a valid email address';
     if (signup && password.length < PASSWORD_MIN) f.password = `At least ${PASSWORD_MIN} characters`;
@@ -29,7 +45,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
 
     setBusy(true);
     try {
-      setMe(signup ? await api.signup({ displayName, email, password }) : await api.login({ email, password }));
+      setMe(signup ? await api.signup({ displayName, email, password, inviteCode: inviteOnly ? inviteCode : undefined }) : await api.login({ email, password }));
     } catch (err) {
       if (err instanceof ApiError) {
         setFields(err.fields ?? {});
@@ -49,6 +65,22 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
       </div>
       <form className="panel stack" onSubmit={submit} noValidate>
         <h2>{signup ? 'Create your account' : 'Welcome back'}</h2>
+        {signup && inviteOnly && (
+          <div className="field">
+            <label htmlFor="inviteCode">Invite code</label>
+            <input
+              id="inviteCode"
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              value={inviteCode}
+              onChange={(e) => setInviteCode(e.target.value)}
+              aria-invalid={!!fields.inviteCode}
+              maxLength={30}
+            />
+            {fields.inviteCode ? <p className="field-error">{fields.inviteCode}</p> : <p className="hint">Ruckreation is invite-only for now.</p>}
+          </div>
+        )}
         {signup && (
           <div className="field">
             <label htmlFor="displayName">Name</label>
@@ -94,9 +126,15 @@ export function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
           {signup && !fields.password && <p className="hint">At least {PASSWORD_MIN} characters.</p>}
           {fields.password && <p className="field-error">{fields.password}</p>}
         </div>
+        {error && fields.inviteCode && <p className="error" role="alert">{error}</p>}
         {error && !Object.keys(fields).length && (
           <p className="error" role="alert">
             {error}
+          </p>
+        )}
+        {signup && (
+          <p className="muted small">
+            By signing up you agree to the <Link to="/terms">Terms</Link> and <Link to="/privacy">Privacy Policy</Link>.
           </p>
         )}
         <button type="submit" className="btn btn-primary" disabled={busy}>

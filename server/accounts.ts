@@ -70,6 +70,57 @@ export function requestPasswordReset(db: DB, email: string, opts: ResetOptions):
   });
 }
 
+export const VERIFY_TTL_MS = 24 * HOUR_MS;
+export const MAX_VERIFICATIONS_PER_HOUR = 5;
+
+/** Email a verification link for the account's current address. Null if nothing was sent. */
+export function sendVerification(db: DB, userId: number, opts: ResetOptions): Promise<void> | null {
+  const user = db.prepare('SELECT email, email_verified_at FROM users WHERE id = ?').get(userId) as
+    | { email: string; email_verified_at: string | null }
+    | undefined;
+  if (!user || user.email_verified_at || !opts.mailer || !opts.appUrl) return null;
+  const sinceIso = new Date(opts.now.getTime() - HOUR_MS).toISOString();
+  const recent = (db.prepare('SELECT COUNT(*) AS n FROM email_verifications WHERE user_id = ? AND created_at >= ?').get(userId, sinceIso) as { n: number }).n;
+  if (recent >= MAX_VERIFICATIONS_PER_HOUR) return null;
+
+  const token = randomBytes(32).toString('base64url');
+  transaction(db, () => {
+    db.prepare('UPDATE email_verifications SET used_at = ? WHERE user_id = ? AND used_at IS NULL').run(opts.now.toISOString(), userId);
+    db.prepare('INSERT INTO email_verifications (token_hash, user_id, email, created_at, expires_at) VALUES (?, ?, ?, ?, ?)').run(
+      digest(token),
+      userId,
+      user.email,
+      opts.now.toISOString(),
+      new Date(opts.now.getTime() + VERIFY_TTL_MS).toISOString(),
+    );
+  });
+  const link = `${opts.appUrl.replace(/\/+$/, '')}/verify-email?token=${token}`;
+  return opts.mailer.send({
+    to: user.email,
+    subject: 'Confirm your email for Ruckreation',
+    text: `Welcome to Ruckreation! Confirm this is your email address by opening this link within 24 hours:\n${link}\n\nIf you didn't create an account, ignore this email and nothing will happen.`,
+  });
+}
+
+/** Mark the address as verified. The link works once, and only while the account still has that address. */
+export function verifyEmail(db: DB, token: string, now: Date): number {
+  const row = db
+    .prepare('SELECT user_id, email, expires_at, used_at FROM email_verifications WHERE token_hash = ?')
+    .get(digest(token)) as { user_id: number; email: string; expires_at: string; used_at: string | null } | undefined;
+  const bad = () => new AuthError('This confirmation link is invalid or has expired. Request a new one.', 400);
+  if (!row || row.used_at || row.expires_at <= now.toISOString()) throw bad();
+  const ok = transaction(db, () => {
+    const claimed = db.prepare('UPDATE email_verifications SET used_at = ? WHERE token_hash = ? AND used_at IS NULL').run(now.toISOString(), digest(token));
+    if (claimed.changes !== 1) return false;
+    const res = db
+      .prepare('UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ? AND email = ?')
+      .run(now.toISOString(), row.user_id, row.email);
+    return res.changes === 1;
+  });
+  if (!ok) throw bad();
+  return row.user_id;
+}
+
 /** Set a new password from a reset link, once. Signs the account out everywhere. */
 export async function resetPassword(db: DB, token: string, newPassword: string, opts: { mailer: Mailer | null; now: Date }) {
   const invalid = () => new AuthError('This reset link is invalid or has expired. Request a new one.', 400);
@@ -83,7 +134,8 @@ export async function resetPassword(db: DB, token: string, newPassword: string, 
     // The WHERE clause makes the link single-use even if two requests race.
     const res = db.prepare('UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL').run(opts.now.toISOString(), digest(token));
     if (res.changes !== 1) return false;
-    db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(hash, opts.now.toISOString(), row.user_id);
+    // Opening the emailed link also proves the person controls the inbox.
+    db.prepare('UPDATE users SET password_hash = ?, updated_at = ?, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?').run(hash, opts.now.toISOString(), opts.now.toISOString(), row.user_id);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(row.user_id);
     db.prepare('DELETE FROM password_resets WHERE user_id = ? AND used_at IS NULL').run(row.user_id);
     return true;

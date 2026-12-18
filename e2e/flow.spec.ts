@@ -162,7 +162,7 @@ test.describe('Discover feed', () => {
   }
   const cardTitle = (page: Page) => page.locator('.card h2');
 
-  test('shows one card at a time with photo, description, distance and price, and moves on after each action', async ({ page }) => {
+  test('shows one card at a time with description, distance and price, and moves on after each action', async ({ page }) => {
     await onboardViaApi(page);
     await expect(cardTitle(page)).toBeVisible({ timeout: 30_000 }); // first visit fetches the area (fake provider)
     await expect(page.locator('.card')).toHaveCount(1);
@@ -171,8 +171,8 @@ test.describe('Discover feed', () => {
     await expect(card.locator('.card-desc')).toContainText('is rated');
     await expect(card.getByLabel(/miles away/)).toBeVisible();
     await expect(card.getByLabel(/^Price \$/)).toBeVisible();
-    const photoLoaded = await card.locator('.card-photo img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0);
-    expect(photoLoaded).toBe(true);
+    await expect(card.getByText('Business info from Google Maps')).toBeVisible(); // Google's attribution
+    await expect(card.locator('img')).toHaveCount(0); // no Google photos are stored or shown
 
     const seen: string[] = [];
     const actions = [
@@ -249,9 +249,13 @@ test.describe('Discover feed', () => {
     await expect(page.getByRole('tab', { name: /^Saved \(1\)/ })).toBeVisible();
     const saved = page.getByRole('article', { name: liked });
     await expect(saved).toBeVisible();
-    const businessLink = saved.getByLabel('Places').getByRole('link').first();
+    // Businesses are looked up live, so they appear on the activity's page rather than in the list.
+    await saved.getByRole('link', { name: liked }).click();
+    const businessLink = page.getByLabel('Places').getByRole('link').first();
     await expect(businessLink).toHaveAttribute('href', /^https?:\/\//); // real business link
     await expect(businessLink).toHaveAttribute('target', '_blank');
+    await expect(page.getByLabel('Places').getByText('Business info from Google Maps')).toBeVisible();
+    await page.goBack();
 
     // Mark complete -> rating prompt -> save.
     await saved.getByRole('button', { name: 'Mark complete' }).click();
@@ -326,12 +330,12 @@ test.describe('Social: public ratings and event attendance', () => {
     await blair.post(`/api/feed/${eventActivity}/respond`, { data: { action: 'like' } });
     await blair.post(`/api/activities/${eventActivity}/complete`, { data: { rating: 5, wouldRepeat: true } });
 
-    // Public by default: Robin sees Blair's rating, labelled separately from Google's.
+    // Public by default: Robin sees Blair's rating.
     await page.goto(`/activities/${eventActivity}`);
     await expect(page.getByText('Ruckreation users:')).toBeVisible();
     await expect(page.getByText('5.0★ (1 rating)')).toBeVisible();
-    await expect(page.getByText('Google:')).toBeVisible();
-    await expect(page.getByLabel('What other people said').getByText('Blair')).toBeVisible();
+    await expect(page.getByText('Google:')).toHaveCount(0); // no Google rating is stored, so none is averaged in
+    await expect(page.getByLabel('What other people said').getByText('Blair', { exact: true })).toBeVisible();
 
     // Blair hides it: gone from the aggregate and the list.
     await blair.patch(`/api/activities/${eventActivity}/review`, { data: { public: false } });

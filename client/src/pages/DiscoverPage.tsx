@@ -121,7 +121,6 @@ function Unavailable({ reason }: { reason: 'no-provider' | 'capacity' | 'failed'
 const PRICE = ['', '$', '$$', '$$$', '$$$$'];
 
 function ActivityCard({ card, busy, onAct }: { card: FeedCard; busy: boolean; onAct: (a: FeedAction) => void }) {
-  const [photoOk, setPhotoOk] = useState(true);
   const [dx, setDx] = useState(0);
   const start = useRef<number | null>(null);
 
@@ -155,14 +154,9 @@ function ActivityCard({ card, busy, onAct }: { card: FeedCard; busy: boolean; on
       aria-label={card.name}
     >
       <div className="card-photo">
-        {card.photoUrl && photoOk ? (
-          <img src={card.photoUrl} alt="" onError={() => setPhotoOk(false)} draggable={false} />
-        ) : (
-          <div className="card-photo-fallback" aria-hidden="true">
-            <CompassIcon />
-          </div>
-        )}
-        {card.trending && <span className="badge-trending">Trending</span>}
+        <div className="card-photo-fallback" aria-hidden="true">
+          <CompassIcon />
+        </div>
         {intent && <span className={`stamp stamp-${intent}`}>{intent === 'like' ? 'LIKE' : 'PASS'}</span>}
       </div>
       <div className="card-body">
@@ -174,8 +168,8 @@ function ActivityCard({ card, busy, onAct }: { card: FeedCard; busy: boolean; on
           <span className="fact" aria-label={`Price ${PRICE[card.priceLevel]}`}>
             {PRICE[card.priceLevel]}
           </span>
-          {card.place.rating != null && (
-            <span className="fact" aria-label={`Rated ${card.place.rating.toFixed(1)}`}>
+          {card.place?.rating != null && (
+            <span className="fact" aria-label={`Rated ${card.place.rating.toFixed(1)} on Google`}>
               ★ {card.place.rating.toFixed(1)}
             </span>
           )}
@@ -188,6 +182,7 @@ function ActivityCard({ card, busy, onAct }: { card: FeedCard; busy: boolean; on
         )}
         <p className="card-desc">{card.description}</p>
         <p className="card-cats">{card.categories.join(' · ')}</p>
+        {card.place && <p className="attribution">Business info from Google Maps</p>}
         <Link className="card-details" to={`/activities/${card.activityId}`}>
           Details and ratings
         </Link>

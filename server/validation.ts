@@ -30,9 +30,10 @@ export const displayName = z
   .min(1, 'Name is required')
   .max(DISPLAY_NAME_MAX, `Name must be at most ${DISPLAY_NAME_MAX} characters`);
 
-export const signupBody = z.object({ email, password, displayName });
+export const signupBody = z.object({ email, password, displayName, inviteCode: z.string().max(100).optional() });
 export const forgotBody = z.object({ email });
 export const resetBody = z.object({ token: z.string({ error: 'This reset link is invalid' }).min(20).max(200), password });
+export const verifyBody = z.object({ token: z.string({ error: 'This confirmation link is invalid' }).min(20).max(200) });
 export const deleteAccountBody = z.object({ password: z.string({ error: 'Enter your password to confirm' }).min(1, 'Enter your password to confirm') });
 
 // Login checks shape only; the length rule is for new passwords.

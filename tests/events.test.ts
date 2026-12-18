@@ -277,7 +277,7 @@ describe('events reach the Activities tab', () => {
     ctx.cleanup();
     const { createApp } = await import('../server/app.ts');
     ctx = makeApp({ client: new FakePlacesClient(), config: { apiKey: 'AIza-x' } });
-    const app = createApp({ db: ctx.db, uploadDir: ctx.uploadDir, photoDir: ctx.photoDir, places: ctx.places, events: new EventsService(ctx.db, client, { ...DEFAULT_EVENTS_CONFIG, requestSpacingMs: 0 }, () => ctx.places.now()) });
+    const app = createApp({ db: ctx.db, uploadDir: ctx.uploadDir, places: ctx.places, inviteOnly: false, events: new EventsService(ctx.db, client, { ...DEFAULT_EVENTS_CONFIG, requestSpacingMs: 0 }, () => ctx.places.now()) });
     void events;
     const request = (await import('supertest')).default;
     const agent = request.agent(app);

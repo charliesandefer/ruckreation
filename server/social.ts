@@ -3,7 +3,9 @@ import type { ActivityDetail, CommunityRating, EventView, FeedCard, PublicReview
 import { eventsFor, placesFor } from './activities.ts';
 import type { DB } from './db.ts';
 import { FeedError } from './feed.ts';
+import type { PlacesService } from './places/service.ts';
 import { getProfile, avatarUrl } from './profiles.ts';
+import { notSuspended } from './moderation.ts';
 
 const CATEGORY_NAME = new Map<string, string>(CATEGORIES.map((c) => [c.slug, c.name]));
 const MAX_REVIEWS = 20;
@@ -11,7 +13,7 @@ const MAX_ATTENDEES = 100;
 
 /** The only fields of a person other users ever get: display name and picture. */
 export function publicUser(db: DB, userId: number): PublicUser | null {
-  const row = db.prepare('SELECT display_name, avatar_path FROM profiles WHERE user_id = ?').get(userId) as
+  const row = db.prepare(`SELECT display_name, avatar_path FROM profiles WHERE user_id = ? AND ${notSuspended('user_id')}`).get(userId) as
     | { display_name: string; avatar_path: string | null }
     | undefined;
   return row ? { id: userId, displayName: row.display_name, avatarUrl: avatarUrl(row.avatar_path) } : null;
@@ -21,7 +23,7 @@ export function publicUser(db: DB, userId: number): PublicUser | null {
  * A review is visible to others only when it is completed, not marked private, and has an answer
  * in it. This one condition is the single source of truth for both the aggregate and the list.
  */
-const VISIBLE = 'r.completed = 1 AND r.review_public = 1';
+const VISIBLE = `r.completed = 1 AND r.review_public = 1 AND ${notSuspended('r.user_id')}`;
 
 /** Community rating from other users' public ratings (the viewer's own are never included). */
 export function communityRating(db: DB, activityId: number, viewerId: number): CommunityRating {
@@ -57,26 +59,21 @@ export function publicReviews(db: DB, activityId: number, viewerId: number): Pub
 }
 
 /** Everything the activity detail page shows. Any signed-in user may open any activity. */
-export function activityDetail(db: DB, userId: number, activityId: number, now: Date): ActivityDetail {
+export async function activityDetail(svc: PlacesService, userId: number, activityId: number, now: Date): Promise<ActivityDetail> {
+  const { db } = svc;
   const a = db
     .prepare(
-      `SELECT x.id, x.template_id, x.adjusted_rating, x.review_total, t.name, t.blurb, t.cost_level
+      `SELECT x.id, x.template_id, t.name, t.blurb, t.cost_level
        FROM activities x JOIN activity_templates t ON t.id = x.template_id WHERE x.id = ?`,
     )
     .get(activityId) as
-    | { id: number; template_id: string; adjusted_rating: number; review_total: number; name: string; blurb: string | null; cost_level: number }
+    | { id: number; template_id: string; name: string; blurb: string | null; cost_level: number }
     | undefined;
   if (!a) throw new FeedError('No such activity', 404);
 
   const cats = (
     db.prepare('SELECT category_slug FROM activity_template_categories WHERE template_id = ?').all(a.template_id) as { category_slug: string }[]
   ).map((c) => CATEGORY_NAME.get(c.category_slug) ?? c.category_slug);
-  const photo = db
-    .prepare(
-      `SELECT p.id FROM activity_places ap JOIN places p ON p.id = ap.place_id
-       WHERE ap.activity_id = ? AND p.photo_name IS NOT NULL ORDER BY ap.position LIMIT 1`,
-    )
-    .get(a.id) as { id: number } | undefined;
   const mineRow = db
     .prepare('SELECT response, completed, rating, would_repeat, review_public FROM user_activity_responses WHERE user_id = ? AND activity_id = ?')
     .get(userId, a.id) as
@@ -89,8 +86,6 @@ export function activityDetail(db: DB, userId: number, activityId: number, now: 
     blurb: a.blurb,
     categories: cats,
     priceLevel: a.cost_level,
-    photoUrl: photo ? `/api/places/${photo.id}/photo` : null,
-    google: a.review_total > 0 ? { rating: Math.round(a.adjusted_rating * 10) / 10, reviewCount: a.review_total } : null,
     community: communityRating(db, a.id, userId),
     reviews: publicReviews(db, a.id, userId),
     mine:
@@ -102,7 +97,7 @@ export function activityDetail(db: DB, userId: number, activityId: number, now: 
             public: mineRow.review_public === 1,
           }
         : null,
-    places: placesFor(db, a.id, getProfile(db, userId).location),
+    places: await placesFor(svc, a.id, getProfile(db, userId).location),
     events: eventsFor(db, a.id, now, userId),
   };
 }
@@ -121,9 +116,9 @@ export function eventView(db: DB, userId: number, eventId: number, now: Date): E
     | undefined;
   if (!e) throw new FeedError('No such event', 404);
 
-  const count = (db.prepare("SELECT COUNT(*) AS n FROM event_attendance WHERE event_id = ? AND status = 'going'").get(eventId) as { n: number }).n;
+  const count = (db.prepare(`SELECT COUNT(*) AS n FROM event_attendance WHERE event_id = ? AND status = 'going' AND ${notSuspended('user_id')}`).get(eventId) as { n: number }).n;
   const going = db
-    .prepare("SELECT user_id FROM event_attendance WHERE event_id = ? AND status = 'going' ORDER BY (user_id = ?) DESC, created_at, user_id LIMIT ?")
+    .prepare(`SELECT user_id FROM event_attendance WHERE event_id = ? AND status = 'going' AND ${notSuspended('user_id')} ORDER BY (user_id = ?) DESC, created_at, user_id LIMIT ?`)
     .all(eventId, userId, MAX_ATTENDEES) as { user_id: number }[];
   const attendees: PublicUser[] = [];
   for (const g of going) {
@@ -171,7 +166,7 @@ export function attendanceBar(db: DB, activityId: number, now: Date): FeedCard['
   const row = db
     .prepare(
       `SELECT e.id, e.title, e.starts_at, COUNT(a.user_id) AS n
-       FROM events e JOIN event_attendance a ON a.event_id = e.id AND a.status = 'going'
+       FROM events e JOIN event_attendance a ON a.event_id = e.id AND a.status = 'going' AND ${notSuspended('a.user_id')}
        WHERE e.activity_id = ? AND e.starts_at >= ?
        GROUP BY e.id ORDER BY n DESC, e.starts_at LIMIT 1`,
     )

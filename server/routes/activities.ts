@@ -33,14 +33,14 @@ export function activityRoutes(svc: PlacesService, events?: EventsService) {
     res.set('Cache-Control', 'no-store').json(listActivities(db, req.userId!, svc.now()));
   });
 
-  // One activity with Google's numbers, the community's public ratings, and its events.
-  r.get('/:id', (req, res) => {
+  // One activity with its businesses (looked up live), the community's public ratings, and its events.
+  r.get('/:id', async (req, res) => {
     const id = idOf(req.params.id);
     if (!id) {
       res.status(400).json({ error: 'Bad activity id' });
       return;
     }
-    res.set('Cache-Control', 'no-store').json(activityDetail(db, req.userId!, id, svc.now()));
+    res.set('Cache-Control', 'no-store').json(await activityDetail(svc, req.userId!, id, svc.now()));
   });
 
   // Saved -> Completed, optionally with a review in the same call.

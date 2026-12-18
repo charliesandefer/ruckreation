@@ -78,12 +78,16 @@ const RANGE_ORDER = ['0-1', '2-4', '5-8', '9-12', '13-17'];
 const sortRanges = (r: ChildAgeRange[]) => [...r].sort((a, b) => RANGE_ORDER.indexOf(a) - RANGE_ORDER.indexOf(b));
 
 export function getMe(db: DB, userId: number): Me {
-  const user = db.prepare('SELECT id, email, created_at FROM users WHERE id = ?').get(userId) as {
+  const user = db.prepare('SELECT id, email, created_at, email_verified_at FROM users WHERE id = ?').get(userId) as {
     id: number;
     email: string;
     created_at: string;
+    email_verified_at: string | null;
   };
-  return { user: { id: user.id, email: user.email, createdAt: user.created_at }, profile: getProfile(db, userId) };
+  return {
+    user: { id: user.id, email: user.email, createdAt: user.created_at, emailVerified: user.email_verified_at !== null },
+    profile: getProfile(db, userId),
+  };
 }
 
 export class ProfileError extends Error {

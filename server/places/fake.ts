@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { PhotoResult, PlacesClient, RawPlace, SearchRequest } from './types.ts';
+import type { PlaceDetails, PlacesClient, RawPlace, SearchRequest } from './types.ts';
 
 // DEV AND TEST ONLY (PLACES_PROVIDER=fake). Invents businesses that are obviously not real
 // ("Demo ..."), deterministically from the query, so the whole app can run with no Google key.
@@ -8,6 +8,19 @@ const SUFFIXES = ['Riverside', 'Downtown', 'Old Town', 'Northside', 'Lakeview', 
 
 const hash = (s: string) => createHash('sha256').update(s).digest().readUInt32BE(0);
 const titleCase = (s: string) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'place';
+
+// The fake keeps nothing in memory: everything about a business is recoverable from its id
+// (`fake-<hex>-<suffix index>-<term slug>`), exactly as the real client would look it up live.
+/** Rating and review count, a fixed function of the id so search and details always agree. */
+const facts = (id: string) => {
+  const h = hash(id.replace(/-dup$/, ''));
+  return {
+    rating: Math.round((3.7 + ((h >>> 5) % 120) / 100) * 10) / 10,
+    reviewCount: [3, 12, 48, 130, 420, 1100, 3200][(h >>> 9) % 7],
+  };
+};
+const ID_RE = /^fake-([0-9a-f]+)-(\d+)-([a-z0-9_]+?)(-dup)?$/;
 
 export class FakePlacesClient implements PlacesClient {
   async searchText(req: SearchRequest): Promise<RawPlace[]> {
@@ -21,18 +34,14 @@ export class FakePlacesClient implements PlacesClient {
       const distM = ((h >>> 12) % 1000) / 1000 * req.radiusM * 0.8;
       const dLat = (Math.cos(angle) * distM) / 111_320;
       const dLng = (Math.sin(angle) * distM) / (111_320 * Math.cos((req.latitude * Math.PI) / 180));
+      const hex = hash(`${req.query}|${i}`).toString(16);
+      const id = `fake-${hex}-${(seed + i) % SUFFIXES.length}-${slug(term)}`;
       out.push({
-        googlePlaceId: `fake-${hash(`${req.query}|${i}`).toString(16)}`,
+        googlePlaceId: id,
         name: `Demo ${titleCase(term)} · ${SUFFIXES[(seed + i) % SUFFIXES.length]}`,
-        address: `${100 + (h % 900)} Demo St, ${req.query.split(' in ')[1] ?? 'Demoville'}, USA`,
         latitude: req.latitude + dLat,
         longitude: req.longitude + dLng,
-        rating: Math.round((3.7 + ((h >>> 5) % 120) / 100) * 10) / 10,
-        reviewCount: [3, 12, 48, 130, 420, 1100, 3200][(h >>> 9) % 7],
-        priceLevel: [null, null, 1, 2, 2, 3][(h >>> 3) % 6],
-        photoName: `places/fake-${h.toString(16)}/photos/p${i}`,
-        websiteUrl: h % 3 === 0 ? null : `https://example.com/demo-business/${h.toString(16)}`,
-        types: ['point_of_interest'],
+        ...facts(id),
         businessStatus: 'OPERATIONAL',
       });
     }
@@ -42,9 +51,18 @@ export class FakePlacesClient implements PlacesClient {
     return out;
   }
 
-  async getPhoto(photoName: string): Promise<PhotoResult> {
-    const hue = hash(photoName) % 360;
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 520"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 55% 55%)"/><stop offset="1" stop-color="hsl(${(hue + 50) % 360} 60% 32%)"/></linearGradient></defs><rect width="800" height="520" fill="url(#g)"/><text x="400" y="275" font-family="sans-serif" font-size="34" fill="rgb(255 255 255 / .75)" text-anchor="middle">demo photo</text></svg>`;
-    return { bytes: Buffer.from(svg), contentType: 'image/svg+xml' };
+  async getDetails(googlePlaceId: string, opts: { ratings: boolean }): Promise<PlaceDetails | null> {
+    const m = ID_RE.exec(googlePlaceId);
+    if (!m) return null;
+    const h = hash(googlePlaceId.replace(/-dup$/, ''));
+    const { rating, reviewCount } = facts(googlePlaceId);
+    const term = m[3].replace(/_/g, ' ');
+    return {
+      name: `Demo ${titleCase(term)} · ${SUFFIXES[Number(m[2]) % SUFFIXES.length]}`,
+      address: `${100 + (h % 900)} Demo St, Demoville, USA`,
+      rating: opts.ratings ? rating : null,
+      reviewCount: opts.ratings ? reviewCount : 0,
+      websiteUrl: opts.ratings && h % 3 !== 0 ? `https://example.com/demo-business/${h.toString(16)}` : null,
+    };
   }
 }

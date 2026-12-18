@@ -7,7 +7,6 @@ import {
   learnedAffinities,
   pickPlace,
   preferenceScore,
-  qualityScore,
   rank,
   signalWeight,
   type Candidate,
@@ -20,20 +19,17 @@ const ORIGIN = { latitude: 30.27, longitude: -97.74 };
 const KM = 1 / 111.2; // degrees of latitude per km, close enough for tests
 
 const user = (o: Partial<UserInput> = {}): UserInput => ({ ...ORIGIN, budgetLevel: 2, preferences: {}, ...o });
-const place = (id: number, km = 1, adj = 4.5, priceLevel: number | null = null): PlaceOption => ({
+const place = (id: number, km = 1, position = 0): PlaceOption => ({
   placeId: id,
   latitude: ORIGIN.latitude + km * KM,
   longitude: ORIGIN.longitude,
-  adjustedRating: adj,
-  priceLevel,
+  position,
 });
 const cand = (id: number, o: Partial<Candidate> = {}): Candidate => ({
   activityId: id,
   templateId: `t${id}`,
   categories: ['restaurants'],
   costLevel: 1,
-  adjustedRating: 4.5,
-  trending: false,
   places: [place(id)],
   ...o,
 });
@@ -41,14 +37,6 @@ const order = (r: ReturnType<typeof rank>) => r.map((x) => x.candidate.activityI
 const score = (r: ReturnType<typeof rank>, id: number) => r.find((x) => x.candidate.activityId === id)!.score;
 
 describe('score components', () => {
-  it('quality maps adjusted rating onto 0..1 and clamps', () => {
-    expect(qualityScore(3)).toBe(0);
-    expect(qualityScore(3.5)).toBe(0);
-    expect(qualityScore(4.25)).toBeCloseTo(0.5);
-    expect(qualityScore(5)).toBe(1);
-    expect(qualityScore(5.4)).toBe(1);
-  });
-
   it('preference blends best and average category; unrated counts as 2', () => {
     expect(preferenceScore(['a'], { a: 4 })).toBe(1);
     expect(preferenceScore(['a'], { a: 0 })).toBe(0);
@@ -64,10 +52,10 @@ describe('score components', () => {
     expect(budgetPenalty(4, null)).toBe(0);
   });
 
-  it('price comes from Google when it says, else from the catalog; free shows as $', () => {
-    expect(effectivePrice(2, place(1, 1, 4.5, null))).toBe(2);
-    expect(effectivePrice(1, place(1, 1, 4.5, 4))).toBe(4);
-    expect(effectivePrice(3, place(1, 1, 4.5, 0))).toBe(1);
+  it('price is the catalog’s typical cost tier, kept within 1..4 (Google price levels are not stored)', () => {
+    expect(effectivePrice(2)).toBe(2);
+    expect(effectivePrice(0)).toBe(1);
+    expect(effectivePrice(9)).toBe(4);
   });
 });
 
@@ -77,11 +65,6 @@ describe('ordering', () => {
       [cand(1, { categories: ['bars'] }), cand(2, { categories: ['museums'] }), cand(3, { categories: ['parks'] })],
       user({ preferences: { bars: 1, museums: 4, parks: 2 } }),
     );
-    expect(order(r)).toEqual([2, 3, 1]);
-  });
-
-  it('ranks by review quality', () => {
-    const r = rank([cand(1, { adjustedRating: 4.1 }), cand(2, { adjustedRating: 4.8 }), cand(3, { adjustedRating: 4.4 })], user());
     expect(order(r)).toEqual([2, 3, 1]);
   });
 
@@ -110,18 +93,18 @@ describe('ordering', () => {
 });
 
 describe('featured business', () => {
-  it('prefers a slightly lower-rated place that is much closer', () => {
-    const c = cand(1, { places: [place(10, 30, 4.8), place(11, 2, 4.6)] });
+  it('prefers a slightly lower-listed place that is much closer', () => {
+    const c = cand(1, { places: [place(10, 38, 0), place(11, 2, 1)] });
     expect(pickPlace(c, user(), 40)!.place.placeId).toBe(11);
   });
 
-  it('still takes a clearly better place when the distances are similar', () => {
-    const c = cand(1, { places: [place(10, 5, 4.2), place(11, 6, 4.8)] });
+  it('still takes the better-listed place when the distances are similar', () => {
+    const c = cand(1, { places: [place(10, 6, 2), place(11, 5, 0), place(12, 5, 3)] });
     expect(pickPlace(c, user(), 40)!.place.placeId).toBe(11);
   });
 
   it('ignores places out of range, and returns null if none are in range', () => {
-    const c = cand(1, { places: [place(10, 50, 5), place(11, 5, 4)] });
+    const c = cand(1, { places: [place(10, 50, 0), place(11, 5, 1)] });
     expect(pickPlace(c, user(), 40)!.place.placeId).toBe(11);
     expect(pickPlace(cand(2, { places: [place(12, 90)] }), user(), 40)).toBeNull();
   });
@@ -147,26 +130,17 @@ describe('budget fit', () => {
     expect(order(r)).toEqual([1, 2]); // 0.225 of preference beats a 0.08 penalty
   });
 
-  it('uses the featured place’s Google price level over the catalog tier', () => {
-    const r = rank([cand(1, { costLevel: 1, places: [place(1, 1, 4.5, 4)] })], user({ budgetLevel: 1 }));
+  it('prices an activity at its catalog tier and penalizes going over budget', () => {
+    const r = rank([cand(1, { costLevel: 4 })], user({ budgetLevel: 1 }));
     expect(r[0].price).toBe(4);
     expect(r[0].parts.budgetPenalty).toBeCloseTo(BUDGET_PENALTY_PER_SQ_LEVEL * 9);
   });
-});
 
-describe('trending', () => {
-  it('gives trending activities a small boost equal to its weight', () => {
-    const r = rank([cand(1), cand(2, { trending: true })], user());
-    expect(order(r)).toEqual([2, 1]);
-    expect(score(r, 2) - score(r, 1)).toBeCloseTo(DEFAULT_WEIGHTS.trending);
-  });
-
-  it('is too small to beat a clearly better match', () => {
-    const r = rank(
-      [cand(1, { trending: true, categories: ['a'] }), cand(2, { categories: ['b'] })],
-      user({ preferences: { a: 2, b: 3 } }),
-    );
-    expect(order(r)).toEqual([2, 1]);
+  it('features the better-listed place, unless a runner-up is much closer', () => {
+    const c = cand(1, { places: [place(10, 12, 0), place(11, 12, 1), place(12, 12, 2)] });
+    expect(pickPlace(c, user(), 40)!.place.placeId).toBe(10); // same distance: the best-listed wins
+    const near = cand(1, { places: [place(10, 35, 0), place(11, 1, 1)] });
+    expect(pickPlace(near, user(), 40)!.place.placeId).toBe(11);
   });
 });
 
@@ -286,19 +260,19 @@ describe('learned preference from behavior', () => {
 
 describe('score breakdown', () => {
   it('is the weighted sum of its parts minus the budget penalty', () => {
-    const r = rank([cand(1, { categories: ['a'], trending: true, costLevel: 4, adjustedRating: 4.4 })], user({ budgetLevel: 2, preferences: { a: 3 } }), [
+    const r = rank([cand(1, { categories: ['a'], costLevel: 4 })], user({ budgetLevel: 2, preferences: { a: 3 } }), [
       { templateId: 'z', categories: ['a'], kind: 'like' },
     ])[0];
     const w = DEFAULT_WEIGHTS;
     const expected =
-      w.preference * r.parts.preference + w.quality * r.parts.quality + w.distance * r.parts.proximity + w.learned * r.parts.learned + w.trending * r.parts.trending - r.parts.budgetPenalty;
+      w.preference * r.parts.preference + w.distance * r.parts.proximity + w.learned * r.parts.learned - r.parts.budgetPenalty;
     expect(r.score).toBeCloseTo(expected, 10);
   });
 
   it('custom weights change the outcome', () => {
-    const cs = [cand(1, { categories: ['a'], adjustedRating: 4.0 }), cand(2, { categories: ['b'], adjustedRating: 4.9 })];
+    const cs = [cand(1, { categories: ['a'], places: [place(1, 30)] }), cand(2, { categories: ['b'], places: [place(2, 1)] })];
     const u = user({ preferences: { a: 4, b: 1 } });
     expect(order(rank(cs, u))[0]).toBe(1);
-    expect(order(rank(cs, u, [], { weights: { preference: 0.05, quality: 0.8 } }))[0]).toBe(2);
+    expect(order(rank(cs, u, [], { weights: { preference: 0.05, distance: 0.9 } }))[0]).toBe(2);
   });
 });

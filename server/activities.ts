@@ -4,6 +4,8 @@ import type { DB } from './db.ts';
 import { FeedError } from './feed.ts';
 import { haversineKm, kmToMiles } from './geo.ts';
 import { getProfile } from './profiles.ts';
+import { notSuspended } from './moderation.ts';
+import type { PlacesService } from './places/service.ts';
 
 const CATEGORY_NAME = new Map<string, string>(CATEGORIES.map((c) => [c.slug, c.name]));
 
@@ -28,40 +30,48 @@ interface ResponseRow {
   review_public: number;
 }
 
-export const mapsUrlFor = (name: string, googlePlaceId: string) =>
-  `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(name)}&query_place_id=${encodeURIComponent(googlePlaceId)}`;
+/** A Google Maps link by place id. (The query text is required by the URL format; the id decides.) */
+export const mapsUrlFor = (googlePlaceId: string) =>
+  `https://www.google.com/maps/search/?api=1&query=Google+Maps&query_place_id=${encodeURIComponent(googlePlaceId)}`;
 
-export function placesFor(db: DB, activityId: number, origin: { latitude: number; longitude: number } | null): ActivityPlace[] {
-  const rows = db
+/**
+ * The businesses behind an activity, nearest first. Only ids and coordinates are stored, so the
+ * nearest few are looked up live for this request (one billed lookup each, capped by
+ * PLACES_DETAIL_PLACES). A business that can't be looked up is left out.
+ */
+export async function placesFor(
+  svc: PlacesService,
+  activityId: number,
+  origin: { latitude: number; longitude: number } | null,
+): Promise<ActivityPlace[]> {
+  const rows = svc.db
     .prepare(
-      `SELECT p.id, p.google_place_id, p.name, p.latitude, p.longitude, p.rating, p.review_count, p.website_url
+      `SELECT p.id, p.google_place_id, p.latitude, p.longitude
        FROM activity_places ap JOIN places p ON p.id = ap.place_id
        WHERE ap.activity_id = ? ORDER BY ap.position`,
     )
-    .all(activityId) as {
-    id: number;
-    google_place_id: string;
-    name: string;
-    latitude: number;
-    longitude: number;
-    rating: number | null;
-    review_count: number;
-    website_url: string | null;
-  }[];
-  return rows
-    .map((p): ActivityPlace => {
-      const mapsUrl = mapsUrlFor(p.name, p.google_place_id);
-      return {
-        placeId: p.id,
-        name: p.name,
-        distanceMiles: origin ? kmToMiles(haversineKm(origin, p)) : null,
-        rating: p.rating,
-        reviewCount: p.review_count,
-        link: p.website_url ?? mapsUrl,
-        mapsUrl,
-      };
-    })
-    .sort((a, b) => (a.distanceMiles ?? 0) - (b.distanceMiles ?? 0));
+    .all(activityId) as { id: number; google_place_id: string; latitude: number; longitude: number }[];
+  const near = rows
+    .map((p) => ({ ...p, km: origin ? haversineKm(origin, p) : 0 }))
+    .sort((a, b) => a.km - b.km)
+    .slice(0, svc.config.detailPlaces);
+  const live = await svc.details(near.map((p) => p.google_place_id));
+  const out: ActivityPlace[] = [];
+  for (const p of near) {
+    const d = live.get(p.google_place_id);
+    if (!d) continue;
+    const mapsUrl = mapsUrlFor(p.google_place_id);
+    out.push({
+      placeId: p.id,
+      name: d.name,
+      distanceMiles: origin ? kmToMiles(p.km) : null,
+      rating: d.rating,
+      reviewCount: d.reviewCount,
+      link: d.websiteUrl ?? mapsUrl,
+      mapsUrl,
+    });
+  }
+  return out;
 }
 
 /** Upcoming events only. Empty until an event source is connected. */
@@ -69,7 +79,7 @@ export function eventsFor(db: DB, activityId: number, now: Date, userId: number)
   const rows = db
     .prepare(
       `SELECT e.id, e.title, e.starts_at, e.ends_at, e.venue_name, e.source, e.source_url,
-              (SELECT COUNT(*) FROM event_attendance a WHERE a.event_id = e.id AND a.status = 'going') AS going,
+              (SELECT COUNT(*) FROM event_attendance a WHERE a.event_id = e.id AND a.status = 'going' AND ${notSuspended('a.user_id')}) AS going,
               EXISTS (SELECT 1 FROM event_attendance a WHERE a.event_id = e.id AND a.user_id = ? AND a.status = 'going') AS mine
        FROM events e WHERE e.activity_id = ? AND e.starts_at >= ? ORDER BY e.starts_at LIMIT 10`,
     )
@@ -99,7 +109,6 @@ export function eventsFor(db: DB, activityId: number, now: Date, userId: number)
 
 /** The Activities tab: Saved (liked, not done) and Completed (done, with the user's review). */
 export function listActivities(db: DB, userId: number, now: Date): ActivitiesResponse {
-  const origin = getProfile(db, userId).location;
   const rows = db
     .prepare(
       `SELECT r.activity_id, r.template_id, t.name, t.blurb, t.cost_level, r.responded_at, r.completed,
@@ -119,27 +128,20 @@ export function listActivities(db: DB, userId: number, now: Date): ActivitiesRes
   }[]) {
     cats.set(c.template_id, [...(cats.get(c.template_id) ?? []), c.category_slug]);
   }
-  const photo = db.prepare(
-    `SELECT p.id FROM activity_places ap JOIN places p ON p.id = ap.place_id
-     WHERE ap.activity_id = ? AND p.photo_name IS NOT NULL ORDER BY ap.position LIMIT 1`,
-  );
 
   const out: ActivitiesResponse = { saved: [], completed: [] };
   for (const r of rows) {
-    const ph = photo.get(r.activity_id) as { id: number } | undefined;
     const item: ActivityItem = {
       activityId: r.activity_id,
       name: r.name,
       blurb: r.blurb,
       categories: (cats.get(r.template_id) ?? []).map((s) => CATEGORY_NAME.get(s) ?? s),
       priceLevel: r.cost_level,
-      photoUrl: ph ? `/api/places/${ph.id}/photo` : null,
       savedAt: r.responded_at,
       completedAt: r.completed ? (r.completed_at ?? r.responded_at) : null,
       rating: r.completed ? r.rating : null,
       wouldRepeat: r.completed && r.would_repeat != null ? r.would_repeat === 1 : null,
       reviewPublic: r.review_public === 1,
-      places: placesFor(db, r.activity_id, origin),
       events: eventsFor(db, r.activity_id, now, userId),
     };
     (r.completed ? out.completed : out.saved).push(item);

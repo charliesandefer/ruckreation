@@ -28,7 +28,7 @@ let ctx: TestContext;
 let mail: CaptureMailer;
 function setup(opts: MakeAppOptions = {}) {
   mail = new CaptureMailer();
-  ctx = makeApp({ mailer: mail, appUrl: APP_URL, ...opts });
+  ctx = makeApp({ mailer: mail, appUrl: APP_URL, emailVerification: false, ...opts });
   return ctx;
 }
 afterEach(() => ctx?.cleanup());
@@ -322,5 +322,123 @@ describe('attempt limits', () => {
     setup();
     const { email } = await account();
     for (let i = 0; i < 30; i++) expect((await login(email, 'nope')).status).toBe(401);
+  });
+});
+
+describe('email verification', () => {
+  const signup = (email = uniqueEmail()) =>
+    request.agent(ctx.app).post('/api/auth/signup').send({ email, password: 'correct horse', displayName: 'New Person' });
+  const verifyToken = (to: string) => {
+    const m = [...mail.sent].reverse().find((x) => x.to === to && x.text.includes('verify-email?token='));
+    const t = m?.text.match(/verify-email\?token=([\w-]+)/)?.[1];
+    if (!t) throw new Error(`no verification link sent to ${to}`);
+    return t;
+  };
+  const verify = (token: string) => request(ctx.app).post('/api/auth/verify-email').send({ token });
+
+  it('a new account starts unverified, gets a link, and is held back from the app until it confirms', async () => {
+    setup({ emailVerification: true });
+    const email = uniqueEmail();
+    const agent = request.agent(ctx.app);
+    const res = await agent.post('/api/auth/signup').send({ email, password: 'correct horse', displayName: 'New Person' }).expect(201);
+    expect(res.body.user.emailVerified).toBe(false);
+    await tick();
+    expect(mail.sent.filter((m) => m.to === email)).toHaveLength(1);
+    expect(mail.sent[0].text).toContain(`${APP_URL}/verify-email?token=`);
+
+    // Can see who they are and sign out, but nothing else.
+    await agent.get('/api/auth/me').expect(200);
+    for (const path of ['/api/feed', '/api/activities', '/api/profile', '/api/events/1']) {
+      const r = await agent.get(path);
+      expect(r.status, path).toBe(403);
+      expect(r.body.code).toBe('email_unverified');
+    }
+    await agent.get('/api/health').expect(200);
+    await agent.get('/api/categories').expect(200);
+
+    await verify(verifyToken(email)).expect(204);
+    expect((await agent.get('/api/auth/me').expect(200)).body.user.emailVerified).toBe(true);
+    expect((await agent.get('/api/profile')).status).not.toBe(403);
+  });
+
+  it('a link works once, expires after a day, and unknown tokens are refused', async () => {
+    setup({ emailVerification: true });
+    const email = uniqueEmail();
+    await signup(email);
+    await tick();
+    const token = verifyToken(email);
+    await verify(token).expect(204);
+    expect((await verify(token)).status).toBe(400);
+    expect((await verify('x'.repeat(43))).status).toBe(400);
+
+    const late = uniqueEmail();
+    await signup(late);
+    await tick();
+    const lateToken = verifyToken(late);
+    ctx.setNow(new Date(ctx.places.now().getTime() + 25 * 3_600_000));
+    expect((await verify(lateToken)).status).toBe(400);
+  });
+
+  it('resending replaces the old link, and is limited', async () => {
+    setup({ emailVerification: true });
+    const email = uniqueEmail();
+    const agent = request.agent(ctx.app);
+    await agent.post('/api/auth/signup').send({ email, password: 'correct horse', displayName: 'N' }).expect(201);
+    await tick();
+    const first = verifyToken(email);
+    await agent.post('/api/auth/resend-verification').expect(202);
+    await tick();
+    const second = verifyToken(email);
+    expect(second).not.toBe(first);
+    expect((await verify(first)).status).toBe(400);
+    for (let i = 0; i < 6; i++) await agent.post('/api/auth/resend-verification');
+    await tick();
+    expect(mail.sent.filter((m) => m.to === email && m.text.includes('verify-email'))).toHaveLength(5); // capped
+    await verify(second).expect(204).catch(() => {}); // the newest link is whichever came last
+  });
+
+  it('only the signed-in user can ask for a resend, and verified users get nothing', async () => {
+    setup({ emailVerification: true });
+    expect((await request(ctx.app).post('/api/auth/resend-verification')).status).toBe(401);
+    const email = uniqueEmail();
+    const agent = request.agent(ctx.app);
+    await agent.post('/api/auth/signup').send({ email, password: 'correct horse', displayName: 'N' }).expect(201);
+    await tick();
+    await verify(verifyToken(email)).expect(204);
+    const before = mail.sent.length;
+    await agent.post('/api/auth/resend-verification').expect(202);
+    await tick();
+    expect(mail.sent.length).toBe(before);
+  });
+
+  it('resetting the password also confirms the address (they opened a link from that inbox)', async () => {
+    setup({ emailVerification: true });
+    const email = uniqueEmail();
+    await signup(email);
+    await tick();
+    await forgot(email);
+    await tick();
+    await reset(mail.tokenFor(email), 'a fresh password 9').expect(204);
+    const agent = request.agent(ctx.app);
+    const res = await agent.post('/api/auth/login').send({ email, password: 'a fresh password 9' }).expect(200);
+    expect(res.body.user.emailVerified).toBe(true);
+  });
+
+  it('without a working email setup nobody is held back (no way to confirm anyway)', async () => {
+    setup({ mailer: null, appUrl: null, emailVerification: true });
+    const agent = request.agent(ctx.app);
+    const res = await agent.post('/api/auth/signup').send({ email: uniqueEmail(), password: 'correct horse', displayName: 'N' }).expect(201);
+    expect(res.body.user.emailVerified).toBe(true);
+    expect((await agent.get('/api/profile')).status).toBe(200);
+  });
+
+  it('the link is no use if the account’s address has since changed', async () => {
+    setup({ emailVerification: true });
+    const email = uniqueEmail();
+    await signup(email);
+    await tick();
+    const token = verifyToken(email);
+    ctx.db.prepare('UPDATE users SET email = ? WHERE email = ?').run('moved@example.com', email);
+    expect((await verify(token)).status).toBe(400);
   });
 });

@@ -25,7 +25,7 @@ export function deleteSession(db: DB, token: string) {
 /** Returns the user id for a live session token, renewing it when it is past half its life. */
 export function resolveSession(db: DB, token: string): { userId: number; expiresAt: Date } | null {
   const id = digest(token);
-  const row = db.prepare('SELECT user_id, expires_at FROM sessions WHERE id = ?').get(id) as
+  const row = db.prepare('SELECT s.user_id, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND u.suspended_at IS NULL').get(id) as
     | { user_id: number; expires_at: string }
     | undefined;
   if (!row) return null;

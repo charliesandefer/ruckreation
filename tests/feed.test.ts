@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import { FakePlacesClient } from '../server/places/fake.ts';
-import type { PhotoResult, SearchRequest } from '../server/places/types.ts';
+import type { PlaceDetails, SearchRequest } from '../server/places/types.ts';
 import type { FeedState } from '../shared/constants.ts';
 import { makeApp, onboardedAgent, settle, signedInAgent, type TestContext } from './helpers.ts';
 
@@ -9,14 +9,14 @@ const SECRET = 'AIza-feed-test-secret-key';
 
 class CountingFake extends FakePlacesClient {
   searches = 0;
-  photos = 0;
+  lookups: string[] = [];
   override async searchText(req: SearchRequest) {
     this.searches++;
     return super.searchText(req);
   }
-  override async getPhoto(name: string): Promise<PhotoResult> {
-    this.photos++;
-    return super.getPhoto(name);
+  override async getDetails(id: string, opts: { ratings: boolean }): Promise<PlaceDetails | null> {
+    this.lookups.push(id);
+    return super.getDetails(id, opts);
   }
 }
 
@@ -47,7 +47,6 @@ describe('feed basics', () => {
   it('requires a signed-in user', async () => {
     expect((await request(ctx.app).get('/api/feed')).status).toBe(401);
     expect((await request(ctx.app).post('/api/feed/1/respond').send({ action: 'like' })).status).toBe(401);
-    expect((await request(ctx.app).get('/api/places/1/photo')).status).toBe(401);
   });
 
   it('first visit prepares the area, then serves exactly one ranked card', async () => {
@@ -60,9 +59,9 @@ describe('feed basics', () => {
       activityId: expect.any(Number),
       name: expect.any(String),
       distanceMiles: expect.any(Number),
-      trending: false,
-      photoUrl: expect.stringMatching(/^\/api\/places\/\d+\/photo$/),
+      place: { name: expect.any(String), rating: expect.any(Number), reviewCount: expect.any(Number) },
     });
+    expect(f.card).not.toHaveProperty('photoUrl');
     expect(f.card.priceLevel).toBeGreaterThanOrEqual(1);
     expect(f.card.priceLevel).toBeLessThanOrEqual(4);
     expect(f.card.distanceMiles).toBeLessThan(26); // inside the default 40 km
@@ -74,8 +73,8 @@ describe('feed basics', () => {
     const { card } = await readyFeed(agent);
     const sentences = card.description.split(/(?<=[.!?])\s+/);
     expect(sentences).toHaveLength(2);
-    expect(card.description).toContain(card.place.name);
-    expect(card.description).toMatch(/rated \d\.\d★ from [\d,]+ reviews/);
+    expect(card.description).toContain(card.place!.name);
+    expect(card.description).toMatch(/rated \d\.\d★ on Google from [\d,]+ reviews/);
   });
 
   it('serves the same card until the user acts on it (stable order)', async () => {
@@ -92,16 +91,14 @@ describe('feed basics', () => {
     bare.cleanup();
   });
 
-  it('never leaks the API key or Google photo references to the browser', async () => {
+  it('never leaks the API key or Google place ids to the browser', async () => {
     const { agent } = await onboardedAgent(ctx);
     const f = await readyFeed(agent);
-    const bodies = [JSON.stringify(f), JSON.stringify(await feed(agent))];
-    const photo = await agent.get(f.card.photoUrl!);
-    expect(photo.status).toBe(200);
-    bodies.push(JSON.stringify(photo.headers), photo.body.toString());
-    for (const b of bodies) {
+    const ids = (ctx.db.prepare('SELECT google_place_id FROM places').all() as { google_place_id: string }[]).map((r) => r.google_place_id);
+    for (const b of [JSON.stringify(f), JSON.stringify(await feed(agent))]) {
       expect(b).not.toContain(SECRET);
-      expect(b).not.toMatch(/googleapis|photo_name|places\/fake-/);
+      expect(b).not.toMatch(/googleapis|photo/i);
+      for (const id of ids.slice(0, 50)) expect(b).not.toContain(id);
     }
   });
 });
@@ -240,43 +237,56 @@ describe('caching and photos', () => {
     expect(fake.searches).toBe(44);
   });
 
-  it('proxies photos, fetching each from Google only once', async () => {
+  it('looks the featured business up live for each card view and keeps nothing from the answer', async () => {
     const { agent } = await onboardedAgent(ctx);
-    const { card } = await readyFeed(agent);
-    const a = await agent.get(card.photoUrl!).expect(200);
-    expect(a.headers['content-type']).toBe('image/svg+xml');
-    expect(a.headers['cache-control']).toContain('max-age');
-    await agent.get(card.photoUrl!).expect(200);
-    await agent.get(card.photoUrl!).expect(200);
-    expect(fake.photos).toBe(1);
+    const first = await readyFeed(agent);
+    const before = fake.lookups.length;
+    expect(before).toBeGreaterThan(0);
+    await feed(agent);
+    expect(fake.lookups.length).toBe(before + 1); // no cross-request cache
+    expect(first.card.place!.name).toMatch(/^Demo /);
+    const cols = (ctx.db.prepare('PRAGMA table_info(places)').all() as { name: string }[]).map((c) => c.name);
+    expect(cols).not.toEqual(expect.arrayContaining(['name']));
+    expect(JSON.stringify(ctx.db.prepare('SELECT * FROM places').all())).not.toContain('Demo ');
   });
 
-  it('answers 404 for unknown places and places without a photo', async () => {
-    const { agent } = await onboardedAgent(ctx);
-    const { card } = await readyFeed(agent);
-    await agent.get('/api/places/999999/photo').expect(404);
-    await agent.get('/api/places/abc/photo').expect(404);
-    const id = Number(/places\/(\d+)\//.exec(card.photoUrl!)![1]);
-    ctx.db.prepare('UPDATE places SET photo_name = NULL WHERE id = ?').run(id);
-    await agent.get(card.photoUrl!).expect(404);
-  });
-
-  it('stops fetching photos at the monthly photo cap instead of billing past it', async () => {
-    const capped = makeApp({ client: new CountingFake(), config: { monthlyPhotoCap: 0 } });
+  it('a card shown at the monthly lookup cap still works, it just names no business', async () => {
+    const capped = makeApp({ client: new CountingFake(), config: { monthlyDetailsCap: 0 } });
     const { agent } = await onboardedAgent(capped);
     expect((await agent.get('/api/feed')).body.status).toBe('preparing');
     await settle(capped);
     const f = (await agent.get('/api/feed')).body as Extract<FeedState, { status: 'ready' }>;
-    await agent.get(f.card.photoUrl!).expect(503);
+    expect(f.status).toBe('ready');
+    expect(f.card.place).toBeNull();
+    expect(f.card.description.split(/(?<=[.!?])\s+/)).toHaveLength(1);
     capped.cleanup();
   });
 
-  it('shows a card even when its photo is missing', async () => {
-    const { agent } = await onboardedAgent(ctx);
-    await readyFeed(agent);
-    ctx.db.prepare('UPDATE places SET photo_name = NULL').run();
-    const f = await feed(agent);
-    expect(f.status === 'ready' && f.card.photoUrl).toBeNull();
+  it('shows a card when Google no longer knows the place', async () => {
+    class Gone extends CountingFake {
+      override async getDetails() {
+        return null;
+      }
+    }
+    const gone = makeApp({ client: new Gone() });
+    const { agent } = await onboardedAgent(gone);
+    await agent.get('/api/feed');
+    await settle(gone);
+    const f = (await agent.get('/api/feed')).body as Extract<FeedState, { status: 'ready' }>;
+    expect(f.status).toBe('ready');
+    expect(f.card.place).toBeNull();
+    gone.cleanup();
+  });
+
+  it('with ratings off, cards carry no Google rating', async () => {
+    const plain = makeApp({ client: new CountingFake(), config: { detailsRatings: false } });
+    const { agent } = await onboardedAgent(plain);
+    await agent.get('/api/feed');
+    await settle(plain);
+    const f = (await agent.get('/api/feed')).body as Extract<FeedState, { status: 'ready' }>;
+    expect(f.card.place).toMatchObject({ rating: null });
+    expect(f.card.description).not.toMatch(/rated/);
+    plain.cleanup();
   });
 });
 

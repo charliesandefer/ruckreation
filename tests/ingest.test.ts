@@ -8,7 +8,7 @@ import {
   purgeStalePlaces,
   refreshDueAreas,
 } from '../server/places/ingest.ts';
-import type { PhotoResult, PlacesClient, RawPlace, SearchRequest } from '../server/places/types.ts';
+import type { PlaceDetails, PlacesClient, RawPlace, SearchRequest } from '../server/places/types.ts';
 import { makeApp, settle, type TestContext } from './helpers.ts';
 
 const DAY = 86_400_000;
@@ -18,15 +18,10 @@ const AUSTIN = { name: 'Austin', state: 'TX', latitude: 30.26715, longitude: -97
 const place = (id: string, name: string, o: Partial<RawPlace> = {}): RawPlace => ({
   googlePlaceId: id,
   name,
-  address: '1 Main St, Austin, TX 78701, USA',
   latitude: AUSTIN.latitude + 0.01,
   longitude: AUSTIN.longitude,
   rating: 4.5,
   reviewCount: 200,
-  priceLevel: null,
-  photoName: `places/${id}/photos/p`,
-  websiteUrl: null,
-  types: [],
   businessStatus: 'OPERATIONAL',
   ...o,
 });
@@ -34,7 +29,7 @@ const place = (id: string, name: string, o: Partial<RawPlace> = {}): RawPlace =>
 /** A scripted stand-in for Google: answers by matching the query text, and records every call. */
 class ScriptedClient implements PlacesClient {
   calls: SearchRequest[] = [];
-  photoCalls: string[] = [];
+  detailCalls: string[] = [];
   failFor: RegExp | null = null;
   answer: (term: string, req: SearchRequest) => RawPlace[];
   constructor(answer: (term: string, req: SearchRequest) => RawPlace[]) {
@@ -45,9 +40,9 @@ class ScriptedClient implements PlacesClient {
     if (this.failFor?.test(req.query)) throw new Error('boom');
     return this.answer(req.query.split(' in ')[0], req);
   }
-  async getPhoto(name: string): Promise<PhotoResult> {
-    this.photoCalls.push(name);
-    return { bytes: Buffer.from('x'), contentType: 'image/png' };
+  async getDetails(id: string): Promise<PlaceDetails | null> {
+    this.detailCalls.push(id);
+    return { name: `Live ${id}`, address: '1 Main St, Austin, TX 78701, USA', rating: 4.5, reviewCount: 10, websiteUrl: null };
   }
 }
 
@@ -110,11 +105,8 @@ describe('ingestion', () => {
           : [place(`g-${term}`, `${term} spot`)],
     );
     await ingestArea(ctx.places, area.id);
-    const rows = ctx.db.prepare("SELECT google_place_id, review_count FROM places WHERE name = 'Rainey Street Paddle'").all() as {
-      google_place_id: string;
-      review_count: number;
-    }[];
-    expect(rows).toEqual([{ google_place_id: 'dup-b', review_count: 900 }]);
+    const rows = ctx.db.prepare("SELECT google_place_id FROM places WHERE google_place_id LIKE 'dup-%'").all();
+    expect(rows).toEqual([{ google_place_id: 'dup-b' }]);
     // ...and the kayak activity points at the surviving listing
     const linked = ctx.db
       .prepare(
@@ -137,12 +129,12 @@ describe('ingestion', () => {
         : [],
     );
     await ingestArea(ctx.places, area.id);
-    const names = (ctx.db.prepare('SELECT name FROM places').all() as { name: string }[]).map((r) => r.name);
-    expect(names).toEqual(['Good Kayaks']);
+    const ids = (ctx.db.prepare('SELECT google_place_id FROM places').all() as { google_place_id: string }[]).map((r) => r.google_place_id);
+    expect(ids).toEqual(['ok']);
     expect(count('SELECT COUNT(*) AS n FROM activities WHERE active = 1')).toBe(1);
   });
 
-  it('computes the review-weighted rating and keeps the best five, best first', async () => {
+  it('uses review-weighted ratings only to choose and order the best five ids; no numbers are kept', async () => {
     setup((term) =>
       term === 'kayak rentals'
         ? [
@@ -157,21 +149,24 @@ describe('ingestion', () => {
         : [],
     );
     await ingestArea(ctx.places, area.id);
-    const act = ctx.db.prepare("SELECT id, adjusted_rating, place_count, review_total FROM activities WHERE template_id = 'sunset-kayak-paddle'").get() as {
+    const act = ctx.db.prepare("SELECT id, place_count FROM activities WHERE template_id = 'sunset-kayak-paddle'").get() as {
       id: number;
-      adjusted_rating: number;
       place_count: number;
-      review_total: number;
     };
     const top = ctx.db
-      .prepare('SELECT p.name FROM activity_places ap JOIN places p ON p.id = ap.place_id WHERE ap.activity_id = ? ORDER BY ap.position')
-      .all(act.id) as { name: string }[];
+      .prepare('SELECT p.google_place_id AS id FROM activity_places ap JOIN places p ON p.id = ap.place_id WHERE ap.activity_id = ? ORDER BY ap.position')
+      .all(act.id) as { id: string }[];
     // The 5.0 from 3 reviews adjusts to ~4.25: it makes the top five, but nowhere near the top.
-    expect(top.map((t) => t.name)).toEqual(['Big Great', 'C', 'D', 'E', 'Tiny Perfect']);
+    expect(top.map((t) => t.id)).toEqual(['b', 'c', 'd', 'e', 's']);
     expect(act.place_count).toBe(7);
-    // Mean of the three best adjusted ratings: well below a naive average that would let the 5.0 in.
-    expect(act.adjusted_rating).toBeGreaterThan(4.3);
-    expect(act.adjusted_rating).toBeLessThan(4.7);
+  });
+
+  it('stores nothing from Google except place ids and coordinates', () => {
+    const cols = (t: string) => (ctx.db.prepare(`PRAGMA table_info(${t})`).all() as { name: string }[]).map((c) => c.name);
+    expect(cols('places')).toEqual(['id', 'google_place_id', 'latitude', 'longitude', 'updated_at']);
+    expect(cols('activity_places')).toEqual(['activity_id', 'place_id', 'position']);
+    expect(cols('activities')).toEqual(['id', 'area_id', 'template_id', 'place_count', 'active', 'computed_at']);
+    expect(ctx.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'place_snapshots'").get()).toBeUndefined();
   });
 
   it('keeps activity ids stable across refreshes (responses depend on them)', async () => {
@@ -180,13 +175,6 @@ describe('ingestion', () => {
     ctx.setNow(new Date(T0.getTime() + 4 * DAY));
     await ingestArea(ctx.places, area.id);
     expect(ctx.db.prepare('SELECT id, template_id FROM activities ORDER BY id').all()).toEqual(before);
-  });
-
-  it('records a snapshot of every business on every refresh', async () => {
-    await ingestArea(ctx.places, area.id);
-    ctx.setNow(new Date(T0.getTime() + 4 * DAY));
-    await ingestArea(ctx.places, area.id);
-    expect(count('SELECT COUNT(*) AS n FROM place_snapshots')).toBe(2 * count('SELECT COUNT(*) AS n FROM places'));
   });
 
   it('deactivates an activity when a refresh finds nothing for it, and brings it back later', async () => {
@@ -218,7 +206,7 @@ describe('failures and quota', () => {
 
   it('keeps previous data for a template whose search fails, and does not mark the refresh complete', async () => {
     await ingestArea(ctx.places, area.id);
-    const kayakSql = "SELECT id, adjusted_rating, review_total, place_count FROM activities WHERE template_id = 'sunset-kayak-paddle'";
+    const kayakSql = "SELECT id, place_count FROM activities WHERE template_id = 'sunset-kayak-paddle'";
     const kayakBefore = ctx.db.prepare(kayakSql).get();
     client.failFor = /kayak/;
     client.answer = (term) => [place(`new-${term}`, `${term} v2`, { reviewCount: 999 })];
@@ -315,35 +303,6 @@ describe('refresh schedule (caching)', () => {
   });
 });
 
-describe('trending from snapshots', () => {
-  it('flags the activity whose reviews grew far faster than the city median', async () => {
-    let week = 0;
-    setup((term) => [place(`g-${term}`, `${term} spot`, { reviewCount: term === 'escape room' ? (week ? 400 : 200) : week ? 204 : 200 })]);
-    await ingestArea(ctx.places, area.id);
-    expect(count('SELECT COUNT(*) AS n FROM activities WHERE trending = 1')).toBe(0); // no history yet
-
-    week = 1;
-    ctx.setNow(new Date(T0.getTime() + 7 * DAY));
-    await ingestArea(ctx.places, area.id);
-    const trending = ctx.db.prepare('SELECT template_id, trend_ratio FROM activities WHERE trending = 1').all() as {
-      template_id: string;
-      trend_ratio: number;
-    }[];
-    expect(trending.map((t) => t.template_id)).toEqual(['escape-room']);
-    expect(trending[0].trend_ratio).toBeGreaterThan(1.5);
-  });
-
-  it('flags nothing when every activity grows at the same pace', async () => {
-    let week = 0;
-    setup((term) => [place(`g-${term}`, `${term} spot`, { reviewCount: week ? 220 : 200 })]);
-    await ingestArea(ctx.places, area.id);
-    week = 1;
-    ctx.setNow(new Date(T0.getTime() + 7 * DAY));
-    await ingestArea(ctx.places, area.id);
-    expect(count('SELECT COUNT(*) AS n FROM activities WHERE trending = 1')).toBe(0);
-  });
-});
-
 describe('retention (Google limits how long coordinates may be cached)', () => {
   beforeEach(() => setup());
 
@@ -352,7 +311,6 @@ describe('retention (Google limits how long coordinates may be cached)', () => {
     const later = new Date(T0.getTime() + 31 * DAY);
     purgeStalePlaces(ctx.db, later, 30);
     expect(count('SELECT COUNT(*) AS n FROM places')).toBe(0);
-    expect(count('SELECT COUNT(*) AS n FROM place_snapshots')).toBe(0);
     expect(count('SELECT COUNT(*) AS n FROM activities WHERE active = 1')).toBe(0);
   });
 
