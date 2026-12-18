@@ -121,6 +121,7 @@ function Unavailable({ reason }: { reason: 'no-provider' | 'capacity' | 'failed'
 const PRICE = ['', '$', '$$', '$$$', '$$$$'];
 
 function ActivityCard({ card, busy, onAct }: { card: FeedCard; busy: boolean; onAct: (a: FeedAction) => void }) {
+  const [photoOk, setPhotoOk] = useState(true);
   const [dx, setDx] = useState(0);
   const start = useRef<number | null>(null);
 
@@ -154,9 +155,13 @@ function ActivityCard({ card, busy, onAct }: { card: FeedCard; busy: boolean; on
       aria-label={card.name}
     >
       <div className="card-photo">
-        <div className="card-photo-fallback" aria-hidden="true">
-          <CompassIcon />
-        </div>
+        {photoOk ? (
+          <img src={card.photoUrl} alt="" onError={() => setPhotoOk(false)} draggable={false} />
+        ) : (
+          <div className="card-photo-fallback" aria-hidden="true">
+            <CompassIcon />
+          </div>
+        )}
         {intent && <span className={`stamp stamp-${intent}`}>{intent === 'like' ? 'LIKE' : 'PASS'}</span>}
       </div>
       <div className="card-body">

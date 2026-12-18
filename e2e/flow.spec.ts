@@ -162,7 +162,7 @@ test.describe('Discover feed', () => {
   }
   const cardTitle = (page: Page) => page.locator('.card h2');
 
-  test('shows one card at a time with description, distance and price, and moves on after each action', async ({ page }) => {
+  test('shows one card at a time with photo, description, distance and price, and moves on after each action', async ({ page }) => {
     await onboardViaApi(page);
     await expect(cardTitle(page)).toBeVisible({ timeout: 30_000 }); // first visit fetches the area (fake provider)
     await expect(page.locator('.card')).toHaveCount(1);
@@ -172,7 +172,8 @@ test.describe('Discover feed', () => {
     await expect(card.getByLabel(/miles away/)).toBeVisible();
     await expect(card.getByLabel(/^Price \$/)).toBeVisible();
     await expect(card.getByText('Business info from Google Maps')).toBeVisible(); // Google's attribution
-    await expect(card.locator('img')).toHaveCount(0); // no Google photos are stored or shown
+    const photoLoaded = await card.locator('.card-photo img').evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0);
+    expect(photoLoaded).toBe(true); // our own stock photo, not Google's
 
     const seen: string[] = [];
     const actions = [

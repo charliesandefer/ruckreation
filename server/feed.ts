@@ -1,4 +1,5 @@
 import type { FeedCard, FeedState } from '../shared/constants.ts';
+import { activityPhotoUrl } from '../shared/constants.ts';
 import { attendanceBar } from './social.ts';
 import { CATEGORIES } from '../shared/constants.ts';
 import type { DB } from './db.ts';
@@ -133,6 +134,7 @@ async function buildCard(svc: PlacesService, r: Ranked, now: Date): Promise<Feed
     categories: c.categories.map((s) => CATEGORY_NAME.get(s) ?? s),
     distanceMiles: kmToMiles(r.distanceKm),
     priceLevel: r.price,
+    photoUrl: activityPhotoUrl(c.templateId),
     place: place ? { name: place.name, rating: place.rating, reviewCount: place.reviewCount } : null,
     attendance: attendanceBar(db, c.activityId, now),
   };

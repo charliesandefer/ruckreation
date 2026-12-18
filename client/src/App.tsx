@@ -8,7 +8,7 @@ import { DiscoverPage } from './pages/DiscoverPage.tsx';
 import { ActivitiesPage } from './pages/ActivitiesPage.tsx';
 import { ActivityDetailPage } from './pages/ActivityDetailPage.tsx';
 import { EventPage } from './pages/EventPage.tsx';
-import { PrivacyPage, TermsPage } from './pages/LegalPages.tsx';
+import { PhotoCreditsPage, PrivacyPage, TermsPage } from './pages/LegalPages.tsx';
 import { VerifyEmailPage, VerifyGate } from './pages/VerifyPages.tsx';
 import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordPages.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
@@ -30,6 +30,7 @@ export function App() {
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/photo-credits" element={<PhotoCreditsPage />} />
           <Route path="*" element={<Navigate to="/login" replace />} />
         </>
       ) : !me.user.emailVerified ? (
@@ -37,6 +38,7 @@ export function App() {
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/photo-credits" element={<PhotoCreditsPage />} />
           <Route path="*" element={<VerifyGate />} />
         </>
       ) : !me.profile.onboardingCompleted ? (
@@ -45,6 +47,7 @@ export function App() {
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/photo-credits" element={<PhotoCreditsPage />} />
           <Route path="*" element={<Navigate to="/onboarding" replace />} />
         </>
       ) : (
@@ -60,6 +63,7 @@ export function App() {
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/photo-credits" element={<PhotoCreditsPage />} />
           <Route path="*" element={<Navigate to="/discover" replace />} />
         </>
       )}

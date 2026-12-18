@@ -61,7 +61,7 @@ describe('feed basics', () => {
       distanceMiles: expect.any(Number),
       place: { name: expect.any(String), rating: expect.any(Number), reviewCount: expect.any(Number) },
     });
-    expect(f.card).not.toHaveProperty('photoUrl');
+    expect(f.card.photoUrl).toMatch(/^\/activity-photos\/[a-z0-9-]+\.jpg$/); // our own stock photo, never Google's
     expect(f.card.priceLevel).toBeGreaterThanOrEqual(1);
     expect(f.card.priceLevel).toBeLessThanOrEqual(4);
     expect(f.card.distanceMiles).toBeLessThan(26); // inside the default 40 km
@@ -97,7 +97,7 @@ describe('feed basics', () => {
     const ids = (ctx.db.prepare('SELECT google_place_id FROM places').all() as { google_place_id: string }[]).map((r) => r.google_place_id);
     for (const b of [JSON.stringify(f), JSON.stringify(await feed(agent))]) {
       expect(b).not.toContain(SECRET);
-      expect(b).not.toMatch(/googleapis|photo/i);
+      expect(b).not.toMatch(/googleapis|places\/[^"]*photos/i);
       for (const id of ids.slice(0, 50)) expect(b).not.toContain(id);
     }
   });

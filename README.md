@@ -147,7 +147,7 @@ To try the whole app with no key: `PLACES_PROVIDER=fake npm run dev`.
 3. **De-duplication** (`dedup.ts`). The same Google place id found by several searches collapses to one. Different listings with the same normalized name within about 100 m also collapse, keeping the one with more reviews.
 4. **Ordering** (`rating.ts`). While a run is in memory, each place's rating is pulled toward a prior of 4.2 by 50 "reviews' worth of doubt": `(n*rating + 50*4.2) / (n + 50)`, and the five best places per activity are kept **in that order**. Only the order (`activity_places.position`) is saved, not the ratings.
 5. **Live details** (`PlacesService.details` in `service.ts`). When a card or an activity page needs a business's name, rating or website, the server asks Google for that one place by id, for that one request. Nothing is saved (not in the database, on disk or in a cross-request cache; only identical lookups at the same instant share one request). If the lookup fails or the monthly cap is reached, the card still shows, naming no business.
-6. **No photos, no trending.** Both were built on stored Google content (photos on disk, review-count history), so they were removed. Cards use a plain placeholder.
+6. **No Google photos, no trending.** Both were built on stored Google content (photos on disk, review-count history), so they were removed. Cards show our own stock photo for the activity instead (see "Activity photos").
 
 ### Matching and ranking (`server/ranking.ts`)
 
@@ -179,7 +179,7 @@ Google's Places terms allow storing **place IDs** (indefinitely) and **coordinat
 - **Never stored:** names, addresses, ratings, review counts, price levels, photos, websites, or review-count history. Migration 010 drops those columns and the snapshot table (`tests/ingest.test.ts` fails if any come back).
 - **Used and discarded:** during ingestion, ratings and review counts screen out poor listings and set the order; only the resulting ids and order are saved.
 - **Live, per request:** name, address, rating, review count and website are fetched when a card or activity page needs them, shown, and not kept. Cards credit "Business info from Google Maps".
-- **Not claimed:** the stored *order* is derived from ratings, and showing live results to many users is how the API is meant to be used, but I can't promise Google reads either point the way I do. The app is built to the published rules as I understand them; it is not a legal opinion or an agreement with Google. Photos were dropped partly because they need per-photo author credits and caching rules of their own. Adding them back means attributing each photographer.
+- **Not claimed:** the stored *order* is derived from ratings, and showing live results to many users is how the API is meant to be used, but I can't promise Google reads either point the way I do. The app is built to the published rules as I understand them; it is not a legal opinion or an agreement with Google. Google photos were dropped because they need per-photo author credits and caching rules of their own.
 
 ## Layout
 
@@ -391,6 +391,14 @@ Set `TICKETMASTER_API_KEY` to also pull ticketed events for five activities (gam
 **Attempt limits.** Per client address, in memory (reset by a restart, not shared between servers): 20 sign-ins per 15 minutes, 20 sign-ups, 5 reset requests, 10 reset submissions and 10 deletion attempts per hour. Over the limit gets a 429 with `Retry-After`. Behind a proxy the app trusts one hop (`trust proxy`), so make sure your proxy sets the forwarded address, or everyone looks like one client. `AUTH_RATE_LIMIT=off` disables them (tests).
 
 **Not built:** changing your password while signed in, changing your email, and data export.
+
+## Activity photos
+
+Each of the 44 activities has one stock photo, chosen by hand to show the *kind* of activity (restaurants and drinks use pictures of the food or drink, e.g. "weekend brunch food"). They live in `client/public/activity-photos/<template id>.jpg` (960 px wide, about 7 MB in all) and are served as ordinary static files, so there is no photo API, no per-photo cost and nothing from Google.
+
+- **Source and licenses:** Wikimedia Commons, only public-domain, CC0 and CC BY photos (never ShareAlike, NonCommercial or NoDerivatives). `client/src/photoCredits.json` records the title, author, license and source link of each, and the **Photo credits** page (`/photo-credits`, linked from the sign-up Terms line and the Profile footer) shows them. `tests/photos.test.ts` fails if a photo is missing, uncredited, or under another license.
+- **Swapping one:** put a new JPEG at the same path and update that activity's entry in `photoCredits.json`. Adding an activity to the catalog needs its photo and credit too, or the test fails.
+- **Limits:** these are amateur photos, not studio stock, and a few are loose fits (the escape room is an antique padlock). Some show people, who have no connection to this app. Commons licenses cover copyright but not a person's likeness, so prefer photos where nobody is clearly identifiable. This isn't legal advice: read Commons' reuse guidance before you launch.
 
 ## Invite-only sign-up
 

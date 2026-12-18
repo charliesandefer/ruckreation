@@ -83,6 +83,9 @@ export interface CityResult {
 
 // --- Discover feed ------------------------------------------------------------------------
 
+/** Every activity template has a stock photo in client/public/activity-photos (credits in client/src/photoCredits.json). */
+export const activityPhotoUrl = (templateId: string) => `/activity-photos/${templateId}.jpg`;
+
 export type FeedAction = 'like' | 'pass' | 'done';
 
 export interface FeedCard {
@@ -94,6 +97,7 @@ export interface FeedCard {
   distanceMiles: number;
   /** 1..4, shown as $..$$$$ */
   priceLevel: number;
+  photoUrl: string;
   /** The featured business, looked up live from Google; null when that lookup wasn't possible. */
   place: { name: string; rating: number | null; reviewCount: number } | null;
   /** The upcoming event with the most people planning to attend; null when nobody is. */
@@ -141,6 +145,7 @@ export interface ActivityItem {
   categories: string[];
   /** Typical cost tier from the catalog, 1..4. */
   priceLevel: number;
+  photoUrl: string;
   savedAt: string;
   completedAt: string | null;
   /** Completed activities only. null = not rated yet. */
@@ -186,6 +191,7 @@ export interface ActivityDetail {
   blurb: string | null;
   categories: string[];
   priceLevel: number;
+  photoUrl: string;
   /** Other Ruckreation users' public ratings (the viewer's own are excluded). */
   community: CommunityRating;
   reviews: PublicReview[];

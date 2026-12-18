@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useAuth } from '../auth.tsx';
+import credits from '../photoCredits.json' with { type: 'json' };
 import { BACKUP_RETENTION_DAYS, CONTACT_EMAIL, GOVERNING_LAW, LAST_UPDATED, LEGAL_DRAFT, MINIMUM_AGE, OPERATOR_NAME } from '../legal.ts';
 
-function Page({ title, children }: { title: string; children: ReactNode }) {
+function Page({ title, children, legal = true }: { title: string; children: ReactNode; legal?: boolean }) {
   const navigate = useNavigate();
   const { me } = useAuth();
   return (
@@ -12,15 +13,15 @@ function Page({ title, children }: { title: string; children: ReactNode }) {
         ← Back
       </button>
       <h1>{title}</h1>
-      {LEGAL_DRAFT && (
+      {legal && LEGAL_DRAFT && (
         <p className="legal-draft" role="note">
           Draft: this has not been reviewed by a lawyer and the bracketed details are not filled in yet.
         </p>
       )}
-      <p className="muted small">Last updated {LAST_UPDATED}</p>
+      {legal && <p className="muted small">Last updated {LAST_UPDATED}</p>}
       {children}
       <p className="muted small">
-        <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link>
+        <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link> · <Link to="/photo-credits">Photo credits</Link>
       </p>
     </div>
   );
@@ -132,6 +133,33 @@ export function TermsPage() {
 
       <h2>Contact</h2>
       <p>{CONTACT_EMAIL}</p>
+    </Page>
+  );
+}
+
+type Credit = { activity: string; title: string; author: string; license: string; licenseUrl: string; source: string };
+
+export function PhotoCreditsPage() {
+  const rows = Object.values(credits as Record<string, Credit>);
+  return (
+    <Page title="Photo credits" legal={false}>
+      <p>
+        The pictures on activities come from Wikimedia Commons and are used under the licenses shown. They were resized, and most were cropped to
+        fit. A picture illustrates the kind of activity; it isn’t a photo of any particular business, and the people in it aren’t users of this app.
+      </p>
+      <ul className="credits">
+        {rows.map((c) => (
+          <li key={c.activity}>
+            <strong>{c.activity}:</strong> <a href={c.source} target="_blank" rel="noopener noreferrer">“{c.title}”</a> by {c.author},{' '}
+            {c.licenseUrl ? (
+              <a href={c.licenseUrl} target="_blank" rel="noopener noreferrer">{c.license}</a>
+            ) : (
+              c.license
+            )}
+            .
+          </li>
+        ))}
+      </ul>
     </Page>
   );
 }

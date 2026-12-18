@@ -1,5 +1,5 @@
 import type { ActivitiesResponse, ActivityEvent, ActivityItem, ActivityPlace } from '../shared/constants.ts';
-import { CATEGORIES } from '../shared/constants.ts';
+import { CATEGORIES, activityPhotoUrl } from '../shared/constants.ts';
 import type { DB } from './db.ts';
 import { FeedError } from './feed.ts';
 import { haversineKm, kmToMiles } from './geo.ts';
@@ -137,6 +137,7 @@ export function listActivities(db: DB, userId: number, now: Date): ActivitiesRes
       blurb: r.blurb,
       categories: (cats.get(r.template_id) ?? []).map((s) => CATEGORY_NAME.get(s) ?? s),
       priceLevel: r.cost_level,
+      photoUrl: activityPhotoUrl(r.template_id),
       savedAt: r.responded_at,
       completedAt: r.completed ? (r.completed_at ?? r.responded_at) : null,
       rating: r.completed ? r.rating : null,

@@ -114,13 +114,18 @@ function Stars({ value }: { value: number }) {
 }
 
 function ActivityRow({ item, onComplete, onRate }: { item: ActivityItem; onComplete: () => void; onRate: () => void }) {
+  const [photoOk, setPhotoOk] = useState(true);
   const done = item.completedAt !== null;
   return (
     <article className="act-item" aria-label={item.name}>
       <div className="act-head">
-        <div className="act-photo act-photo-fallback" aria-hidden="true">
-          <ListIcon />
-        </div>
+        {photoOk ? (
+          <img className="act-photo" src={item.photoUrl} alt="" onError={() => setPhotoOk(false)} loading="lazy" />
+        ) : (
+          <div className="act-photo act-photo-fallback" aria-hidden="true">
+            <ListIcon />
+          </div>
+        )}
         <div>
           <h2>
             <Link to={`/activities/${item.activityId}`}>{item.name}</Link>

@@ -1,4 +1,4 @@
-import { CATEGORIES } from '../shared/constants.ts';
+import { CATEGORIES, activityPhotoUrl } from '../shared/constants.ts';
 import type { ActivityDetail, CommunityRating, EventView, FeedCard, PublicReview, PublicUser } from '../shared/constants.ts';
 import { eventsFor, placesFor } from './activities.ts';
 import type { DB } from './db.ts';
@@ -86,6 +86,7 @@ export async function activityDetail(svc: PlacesService, userId: number, activit
     blurb: a.blurb,
     categories: cats,
     priceLevel: a.cost_level,
+    photoUrl: activityPhotoUrl(a.template_id),
     community: communityRating(db, a.id, userId),
     reviews: publicReviews(db, a.id, userId),
     mine:

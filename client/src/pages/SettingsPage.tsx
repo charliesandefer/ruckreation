@@ -94,7 +94,7 @@ export function SettingsPage() {
       <DeleteAccount />
 
       <p className="muted small center">
-        <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link>
+        <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link> · <Link to="/photo-credits">Photo credits</Link>
       </p>
     </div>
   );

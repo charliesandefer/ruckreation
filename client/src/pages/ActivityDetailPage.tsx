@@ -22,6 +22,7 @@ export function ActivityDetailPage() {
   const navigate = useNavigate();
   const [d, setD] = useState<ActivityDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [photoOk, setPhotoOk] = useState(true);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
@@ -58,6 +59,11 @@ export function ActivityDetailPage() {
       {!d && !error && <p className="muted center" aria-busy="true">Loading…</p>}
       {d && (
         <>
+          {photoOk && (
+            <div className="detail-photo">
+              <img src={d.photoUrl} alt="" onError={() => setPhotoOk(false)} />
+            </div>
+          )}
           <header className="page-head">
             <h1>{d.name}</h1>
             <p className="muted">
