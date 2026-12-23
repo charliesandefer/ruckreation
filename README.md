@@ -112,7 +112,7 @@ Stage 2 variables (put them in `.env`; the npm scripts load it automatically):
 | ----------------------------- | ----------------------- | ------- |
 | `GOOGLE_PLACES_API_KEY`       | none (**required** for real data) | Google Cloud key with **Places API (New)** enabled. Restrict it to that API. Server-side only. |
 | `PLACES_PROVIDER`             | `google`                | `fake` swaps in invented "Demo ..." businesses so everything runs with no key. Dev and tests only. |
-| `PLACES_REFRESH_DAYS`         | `3`                     | Re-fetch a city when its data is this old (and it has had recent users). |
+| `PLACES_REFRESH_DAYS`         | `25`                    | Re-fetch a city when its data is this old (and it has had recent users). Keep it below `PLACES_RETENTION_DAYS` (30) or places expire before they refresh. |
 | `PLACES_ACTIVE_WINDOW_DAYS`   | `14`                    | Only cities with a user in the last N days are refreshed on schedule. |
 | `PLACES_SEARCH_RADIUS_M`      | `30000`                 | How far around the city center to look (Google caps this at 50000). |
 | `PLACES_MONTHLY_SEARCH_CAP`   | `900`                   | Hard stop on Text Search requests per calendar month (UTC). Keeps you inside the free tier. |
@@ -166,7 +166,7 @@ To try the whole app with no key: `PLACES_PROVIDER=fake npm run dev`.
 
 Google changes its pricing, and I could not confirm every SKU while building this. Check the pricing page for your own numbers before launch.
 
-- **Searches (ingestion).** A Text Search that asks for `rating` is billed at the Enterprise tier (1,000 free per month when I last checked, then about $35 per 1,000). One refresh of one city is **44 searches**, about 440 per city per month at the 3-day default, so the free tier covers about **two cities**. `PLACES_MONTHLY_SEARCH_CAP` (900) stops all searches at the cap; existing data stays, just stale. `PLACES_REFRESH_DAYS=7` stretches it to about five cities.
+- **Searches (ingestion).** A Text Search that asks for `rating` is billed at the Enterprise tier (1,000 free per month when I last checked, then about $35 per 1,000). One refresh of one city is **44 searches**, about 53 per city per month at the 25-day default, so the free tier covers about **nineteen cities**. `PLACES_MONTHLY_SEARCH_CAP` (900) stops all searches at the cap; existing data stays, just stale.
 - **Live lookups (cards).** Because business details aren't stored, **every card shown is one billed Place Details request**, and an activity page is up to `PLACES_DETAIL_PLACES` (3) more. With ratings on these are probably the Enterprise tier too, with a free allowance that a few dozen daily users will exhaust within days. `PLACES_MONTHLY_DETAILS_CAP` (900) is the hard stop: past it, cards show without a business name. This is the main cost of not storing data. Rough sizing: one user swiping 20 cards a day is about 600 lookups a month.
 - **Cheaper mode.** `PLACES_DETAILS_RATINGS=off` asks only for name and address (a lower tier with a larger free allowance), and cards then show no Google rating.
 - The CLI's `status` shows both counters. Set a Google Cloud budget alert and quota cap as a second line of defense.
@@ -175,7 +175,7 @@ Google changes its pricing, and I could not confirm every SKU while building thi
 
 Google's Places terms allow storing **place IDs** (indefinitely) and **coordinates** (up to 30 consecutive days), and say not to cache other Places content. The app is now built to match that:
 
-- **Stored:** `google_place_id`, `latitude`, `longitude`, when they were last refreshed, and the *order* of the best five places per activity. Coordinates are refreshed every 3 days and deleted after `PLACES_RETENTION_DAYS` (30) without a refresh.
+- **Stored:** `google_place_id`, `latitude`, `longitude`, when they were last refreshed, and the *order* of the best five places per activity. Coordinates are refreshed every 25 days and deleted after `PLACES_RETENTION_DAYS` (30) without a refresh.
 - **Never stored:** names, addresses, ratings, review counts, price levels, photos, websites, or review-count history. Migration 010 drops those columns and the snapshot table (`tests/ingest.test.ts` fails if any come back).
 - **Used and discarded:** during ingestion, ratings and review counts screen out poor listings and set the order; only the resulting ids and order are saved.
 - **Live, per request:** name, address, rating, review count and website are fetched when a card or activity page needs them, shown, and not kept. Cards credit "Business info from Google Maps".

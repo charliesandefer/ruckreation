@@ -32,7 +32,7 @@ export function loadPlacesConfig(env: NodeJS.ProcessEnv = process.env): PlacesCo
   return {
     provider,
     apiKey: env.GOOGLE_PLACES_API_KEY?.trim() || null,
-    refreshDays: num(env.PLACES_REFRESH_DAYS, 3),
+    refreshDays: num(env.PLACES_REFRESH_DAYS, 25),
     activeWindowDays: num(env.PLACES_ACTIVE_WINDOW_DAYS, 14),
     searchRadiusM: num(env.PLACES_SEARCH_RADIUS_M, 30_000),
     monthlySearchCap: num(env.PLACES_MONTHLY_SEARCH_CAP, 900),

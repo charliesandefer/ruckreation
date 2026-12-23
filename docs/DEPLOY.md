@@ -82,8 +82,8 @@ accounts can linger in backups: say so in the Privacy Policy (`BACKUP_RETENTION_
   key is used only from the server.
 - In Google Cloud, set a **budget alert** and a **quota cap** on Places requests as a second line of
   defense behind the app's own caps (`PLACES_MONTHLY_SEARCH_CAP`, default 900).
-- Each new city is about 44 searches, and each active city refreshes every 3 days, which is why the free tier
-  covers about two cities. On top of that, **every card shown is one live business lookup** (see "Cost and
+- Each new city is about 44 searches, and each active city refreshes every 25 days, which is why the free tier
+  covers many cities. On top of that, **every card shown is one live business lookup** (see "Cost and
   quota" in the README). Check `npm run places -- status` for both counters, and set
   `PLACES_MONTHLY_DETAILS_CAP` to what you are willing to pay for.
 - The app stores only Google place ids and coordinates (refreshed within 30 days). See "Google's terms"

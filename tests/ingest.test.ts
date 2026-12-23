@@ -270,13 +270,20 @@ describe('refresh schedule (caching)', () => {
     expect(client.calls).toHaveLength(0); // no Google requests at all: served from cache
   });
 
-  it('refreshes an area past the interval (3 days) that has had recent users', async () => {
-    mark(area, 4, 1);
+  it('refreshes an area past the interval (25 days) that has had recent users', async () => {
+    mark(area, 26, 1);
     expect(dueAreas(ctx.places).map((a) => a.key)).toEqual(['austin-tx']);
     const rs = await refreshDueAreas(ctx.places);
     expect(rs).toHaveLength(1);
     expect(client.calls).toHaveLength(44);
     expect(dueAreas(ctx.places)).toEqual([]); // and it is not due again right away
+  });
+
+  it('does not refresh an area refreshed within the interval, and the default is inside the 30-day retention window', () => {
+    mark(area, 24, 1);
+    expect(dueAreas(ctx.places)).toEqual([]);
+    expect(ctx.places.config.refreshDays).toBe(25);
+    expect(ctx.places.config.refreshDays).toBeLessThan(ctx.places.config.retentionDays);
   });
 
   it('skips areas with no recent users, however stale', () => {
