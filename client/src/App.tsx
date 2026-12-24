@@ -13,6 +13,7 @@ import { VerifyEmailPage, VerifyGate } from './pages/VerifyPages.tsx';
 import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordPages.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
 import { SocialPage } from './pages/SocialPage.tsx';
+import { SiteHeader } from './components/Logo.tsx';
 import { CompassIcon, ListIcon, UserIcon, UsersIcon } from './components/icons.tsx';
 
 export function App() {
@@ -21,6 +22,8 @@ export function App() {
   if (loading) return <div className="splash" aria-busy="true" />;
 
   return (
+    <>
+    <SiteHeader />
     <Routes>
       {!me ? (
         <>
@@ -70,6 +73,7 @@ export function App() {
         </>
       )}
     </Routes>
+    </>
   );
 }
 

@@ -12,6 +12,7 @@
   --ok: #2e7d4f;
   --radius: 14px;
   --tabbar-h: 70px;
+  --header-h: 56px;
   --safe-b: env(safe-area-inset-bottom, 0px);
   font-family:
     ui-sans-serif,
@@ -438,7 +439,7 @@ input[aria-invalid='true'] {
 }
 
 .auth {
-  min-height: 100dvh;
+  min-height: calc(100dvh - var(--header-h));
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -465,7 +466,7 @@ input[aria-invalid='true'] {
 .onboarding {
   max-width: 560px;
   margin: 0 auto;
-  min-height: 100dvh;
+  min-height: calc(100dvh - var(--header-h));
   display: flex;
   flex-direction: column;
 }
@@ -635,7 +636,7 @@ input[aria-invalid='true'] {
 }
 .card {
   position: relative;
-  height: clamp(440px, calc(100dvh - 330px), 620px);
+  height: clamp(420px, calc(100dvh - 390px), 620px);
   border-radius: 30px;
   overflow: hidden;
   background: var(--brand-soft);
@@ -925,3 +926,8 @@ input[aria-invalid='true'] {
 .menu-item { width: 100%; text-align: left; padding: 12px 12px; border: 0; border-radius: 10px; background: none; cursor: pointer; font-weight: 600; }
 .menu-item:hover { background: var(--brand-soft); }
 .menu-item:disabled { opacity: 0.5; cursor: default; }
+
+/* Logo, top left of every page */
+.site-header { height: var(--header-h); display: flex; align-items: center; padding: 0 16px; }
+.logo { display: inline-flex; align-items: center; gap: 9px; text-decoration: none; color: var(--brand); border-radius: 10px; }
+.logo-word { font-weight: 800; font-size: 1.15rem; letter-spacing: -0.03em; }
