@@ -12,6 +12,7 @@ export const SEARCH_FIELD_MASK = [
   'places.rating',
   'places.userRatingCount',
   'places.businessStatus',
+  'places.types',
 ].join(',');
 
 // Fields requested live for a card. Without ratings every field is in the cheaper Pro tier.
@@ -36,6 +37,7 @@ interface GooglePlace {
   rating?: number;
   userRatingCount?: number;
   businessStatus?: string;
+  types?: string[];
   websiteUri?: string;
 }
 
@@ -52,6 +54,7 @@ export function parseGooglePlace(p: GooglePlace): RawPlace | null {
     rating: typeof p.rating === 'number' ? p.rating : null,
     reviewCount: p.userRatingCount ?? 0,
     businessStatus: p.businessStatus ?? null,
+    types: Array.isArray(p.types) ? p.types.filter((t) => typeof t === 'string') : [],
   };
 }
 

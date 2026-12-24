@@ -81,6 +81,8 @@ export const api = {
   reviewActivity: (id: number, review: ReviewBody) =>
     request<ActivitiesResponse>('PATCH', '/api/activities/' + id + '/review', review),
   activityDetail: (id: number) => request<ActivityDetail>('GET', '/api/activities/' + id),
+  placeNotAMatch: (activityId: number, placeId: number) =>
+    request<{ ok: true }>('POST', `/api/activities/${activityId}/places/${placeId}/not-a-match`),
   social: (opts: { scope: 'all' | 'city'; before?: string | null }) =>
     request<SocialFeedResponse>('GET', `/api/social?scope=${opts.scope}${opts.before ? `&before=${encodeURIComponent(opts.before)}` : ''}`),
   event: (id: number) => request<EventView>('GET', '/api/events/' + id),

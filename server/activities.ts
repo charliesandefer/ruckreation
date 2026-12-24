@@ -5,6 +5,7 @@ import { FeedError } from './feed.ts';
 import { haversineKm, kmToMiles } from './geo.ts';
 import { getProfile } from './profiles.ts';
 import { notSuspended } from './moderation.ts';
+import { reportedPlaceIds } from './places/mismatch.ts';
 import type { PlacesService } from './places/service.ts';
 
 const CATEGORY_NAME = new Map<string, string>(CATEGORIES.map((c) => [c.slug, c.name]));
@@ -49,15 +50,18 @@ export async function placesFor(
   svc: PlacesService,
   activityId: number,
   origin: { latitude: number; longitude: number } | null,
+  userId?: number,
 ): Promise<ActivityPlace[]> {
   const rows = svc.db
     .prepare(
-      `SELECT p.id, p.google_place_id, p.latitude, p.longitude
-       FROM activity_places ap JOIN places p ON p.id = ap.place_id
+      `SELECT p.id, p.google_place_id, p.latitude, p.longitude, a.template_id
+       FROM activity_places ap JOIN places p ON p.id = ap.place_id JOIN activities a ON a.id = ap.activity_id
        WHERE ap.activity_id = ? ORDER BY ap.position`,
     )
-    .all(activityId) as { id: number; google_place_id: string; latitude: number; longitude: number }[];
+    .all(activityId) as { id: number; google_place_id: string; latitude: number; longitude: number; template_id: string }[];
+  const hidden = reportedPlaceIds(svc.db, svc.config.hideAfterReports, userId);
   const near = rows
+    .filter((p) => !hidden.get(p.template_id)?.has(p.google_place_id))
     .map((p) => ({ ...p, km: origin ? haversineKm(origin, p) : 0 }))
     .sort((a, b) => a.km - b.km)
     .slice(0, svc.config.detailPlaces);

@@ -8,6 +8,7 @@ import { getProfile } from './profiles.ts';
 import { areaForLocation, touchAreaActive } from './places/areas.ts';
 import { ensureAreaData } from './places/ingest.ts';
 import type { PlacesService } from './places/service.ts';
+import { reportedPlaceIds } from './places/mismatch.ts';
 import { rank, type Candidate, type PlaceOption, type Ranked, type Signal } from './ranking.ts';
 
 const CATEGORY_NAME = new Map<string, string>(CATEGORIES.map((c) => [c.slug, c.name]));
@@ -33,7 +34,7 @@ function categoriesByTemplate(db: DB): Map<string, string[]> {
 }
 
 /** Every active activity in the area the user hasn't already liked, passed or marked done. */
-export function loadCandidates(db: DB, areaId: number, userId: number): NamedCandidate[] {
+export function loadCandidates(db: DB, areaId: number, userId: number, hideAfter = 2): NamedCandidate[] {
   const rows = db
     .prepare(
       `SELECT a.id, a.template_id, t.name, t.blurb, t.cost_level
@@ -45,10 +46,11 @@ export function loadCandidates(db: DB, areaId: number, userId: number): NamedCan
 
   const cats = categoriesByTemplate(db);
   const placesStmt = db.prepare(
-    `SELECT p.id, p.latitude, p.longitude, ap.position
+    `SELECT p.id, p.google_place_id, p.latitude, p.longitude, ap.position
      FROM activity_places ap JOIN places p ON p.id = ap.place_id
      WHERE ap.activity_id = ? ORDER BY ap.position`,
   );
+  const hidden = reportedPlaceIds(db, hideAfter, userId);
   return rows.map((r) => ({
     activityId: r.id,
     templateId: r.template_id,
@@ -59,11 +61,14 @@ export function loadCandidates(db: DB, areaId: number, userId: number): NamedCan
     places: (
       placesStmt.all(r.id) as {
         id: number;
+        google_place_id: string;
         latitude: number;
         longitude: number;
         position: number;
       }[]
-    ).map(
+    )
+      .filter((p) => !hidden.get(r.template_id)?.has(p.google_place_id))
+      .map(
       (p): PlaceOption => ({
         placeId: p.id,
         latitude: p.latitude,
@@ -145,7 +150,7 @@ export function rankForUser(svc: PlacesService, userId: number, areaId: number):
   const profile = getProfile(svc.db, userId);
   if (!profile.location) return [];
   return rank(
-    loadCandidates(svc.db, areaId, userId),
+    loadCandidates(svc.db, areaId, userId, svc.config.hideAfterReports),
     {
       latitude: profile.location.latitude,
       longitude: profile.location.longitude,

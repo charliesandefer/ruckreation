@@ -45,11 +45,11 @@ describe('Google Places client', () => {
     expect(headers['X-Goog-FieldMask']).toBe(SEARCH_FIELD_MASK);
   });
 
-  it('searches ask only for what screening needs: no names beyond dedup, addresses, prices, photos or websites', () => {
-    for (const f of ['id', 'displayName', 'location', 'rating', 'userRatingCount', 'businessStatus']) {
+  it('searches ask only for what screening needs (types are used in memory to check the fit, never stored): no addresses, prices, photos or websites', () => {
+    for (const f of ['id', 'displayName', 'location', 'rating', 'userRatingCount', 'businessStatus', 'types']) {
       expect(SEARCH_FIELD_MASK).toContain(`places.${f}`);
     }
-    expect(SEARCH_FIELD_MASK).not.toMatch(/formattedAddress|priceLevel|photos|websiteUri|types|editorialSummary|reviews|PhoneNumber|OpeningHours/);
+    expect(SEARCH_FIELD_MASK).not.toMatch(/formattedAddress|priceLevel|photos|websiteUri|editorialSummary|reviews|PhoneNumber|OpeningHours/);
   });
 
   it('biases the search to a circle around the area, capped at the API maximum', async () => {
@@ -73,6 +73,7 @@ describe('Google Places client', () => {
       rating: 4.6,
       reviewCount: 321,
       businessStatus: 'OPERATIONAL',
+      types: ['point_of_interest'],
     });
   });
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { ActivityDetail } from '../../../shared/constants.ts';
 import { api } from '../api.ts';
+import { PlaceMenu } from '../components/PlaceMenu.tsx';
 import { ReportButton } from '../components/ReportButton.tsx';
 import { Stars } from '../components/Stars.tsx';
 import { UserChip } from '../components/UserChip.tsx';
@@ -16,6 +17,7 @@ export function ActivityDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [photoOk, setPhotoOk] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [hiddenNote, setHiddenNote] = useState<string | null>(null);
 
   const load = useCallback(() => {
     api
@@ -132,19 +134,35 @@ export function ActivityDetailPage() {
             </section>
           )}
 
+          {hiddenNote && (
+            <p className="notice" role="status">
+              {hiddenNote}
+            </p>
+          )}
           {d.places.length > 0 && (
             <section aria-label="Places" className="panel">
               <h2>Where to go</h2>
               <ul className="places">
                 {d.places.map((p) => (
-                  <li key={p.placeId}>
-                    <a href={p.link} target="_blank" rel="noopener noreferrer">
-                      {p.name}
-                    </a>
-                    <span className="muted small">
-                      {p.distanceMiles !== null ? `${p.distanceMiles < 0.1 ? 'Under 0.1' : p.distanceMiles.toFixed(1)} mi` : ''}
-                      {p.rating !== null ? ` · Google ★ ${p.rating.toFixed(1)}` : ''}
-                    </span>
+                  <li key={p.placeId} className="place-row">
+                    <div className="place-info">
+                      <a href={p.link} target="_blank" rel="noopener noreferrer">
+                        {p.name}
+                      </a>
+                      <span className="muted small">
+                        {p.distanceMiles !== null ? `${p.distanceMiles < 0.1 ? 'Under 0.1' : p.distanceMiles.toFixed(1)} mi` : ''}
+                        {p.rating !== null ? ` · Google ★ ${p.rating.toFixed(1)}` : ''}
+                      </span>
+                    </div>
+                    <PlaceMenu
+                      activityId={d.activityId}
+                      placeId={p.placeId}
+                      name={p.name}
+                      onHidden={() => {
+                        setHiddenNote(`Thanks. We’ve hidden ${p.name} for you.`);
+                        setD({ ...d, places: d.places.filter((x) => x.placeId !== p.placeId) });
+                      }}
+                    />
                   </li>
                 ))}
               </ul>

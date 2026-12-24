@@ -23,6 +23,7 @@ const place = (id: string, name: string, o: Partial<RawPlace> = {}): RawPlace =>
   rating: 4.5,
   reviewCount: 200,
   businessStatus: 'OPERATIONAL',
+  types: [],
   ...o,
 });
 

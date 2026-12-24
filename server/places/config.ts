@@ -16,6 +16,12 @@ export interface PlacesConfig {
   detailPlaces: number;
   /** Brand-new areas a first-time visitor may trigger per day (stops signup spam from burning quota). */
   maxNewAreasPerDay: number;
+  /** Listings need at least this many Google reviews to count as a real business for an activity. */
+  minReviews: number;
+  /** Listings rated below this don't count. */
+  minRating: number;
+  /** A business reported as "not this activity" by this many different people is hidden for everyone. */
+  hideAfterReports: number;
   /** Delete places not seen in this many days (Google caps how long coordinates may be cached). */
   retentionDays: number;
   schedulerEnabled: boolean;
@@ -40,6 +46,9 @@ export function loadPlacesConfig(env: NodeJS.ProcessEnv = process.env): PlacesCo
     detailsRatings: env.PLACES_DETAILS_RATINGS !== 'off',
     detailPlaces: num(env.PLACES_DETAIL_PLACES, 3),
     maxNewAreasPerDay: num(env.PLACES_MAX_NEW_AREAS_PER_DAY, 3),
+    minReviews: num(env.PLACES_MIN_REVIEWS, 3),
+    minRating: num(env.PLACES_MIN_RATING, 3.5),
+    hideAfterReports: Math.max(1, num(env.PLACE_MISMATCH_HIDE_AFTER, 2)),
     retentionDays: num(env.PLACES_RETENTION_DAYS, 30),
     schedulerEnabled: env.PLACES_SCHEDULER !== 'off',
     feedMaxDistanceKm: num(env.FEED_MAX_DISTANCE_KM, 40),

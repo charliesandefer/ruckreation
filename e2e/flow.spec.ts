@@ -193,6 +193,23 @@ test.describe('Discover feed', () => {
     await expect(page.getByText(/more after this/)).toBeVisible();
   });
 
+  test('the three-dot menu on a business hides it as "doesn\'t match the activity"', async ({ page }) => {
+    await onboardViaApi(page);
+    await expect(cardTitle(page)).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('link', { name: 'Details and ratings' }).click();
+    const places = page.locator('.place-row');
+    await expect(places.first()).toBeVisible();
+    const before = await places.count();
+    const name = (await places.first().locator('.place-info a').textContent())!;
+    await places.first().getByRole('button', { name: `More options for ${name}` }).click();
+    await page.getByRole('menuitem', { name: 'This doesn’t match the activity' }).click();
+    await expect(page.getByRole('status').filter({ hasText: `We’ve hidden ${name}` })).toBeVisible();
+    await expect(places).toHaveCount(before - 1);
+    await page.reload();
+    await expect(places.first()).toBeVisible();
+    await expect(page.locator('.place-info a', { hasText: name, })).toHaveCount(0); // still hidden for this person (the next nearest one fills in)
+  });
+
   test('swiping right likes and swiping left passes', async ({ page }) => {
     await onboardViaApi(page);
     await expect(cardTitle(page)).toBeVisible({ timeout: 30_000 });

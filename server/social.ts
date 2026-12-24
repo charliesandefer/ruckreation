@@ -100,7 +100,7 @@ export async function activityDetail(svc: PlacesService, userId: number, activit
             public: mineRow.review_public === 1,
           }
         : null,
-    places: await placesFor(svc, a.id, getProfile(db, userId).location),
+    places: await placesFor(svc, a.id, getProfile(db, userId).location, userId),
     events: eventsFor(db, a.id, now, userId),
   };
 }

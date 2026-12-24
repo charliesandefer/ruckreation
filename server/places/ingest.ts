@@ -3,6 +3,8 @@ import { transaction, type DB } from '../db.ts';
 import { getAreaById, type Area } from './areas.ts';
 import { dedupePlaces } from './dedup.ts';
 import { rateActivity } from './rating.ts';
+import { looksLikeActivity } from './relevance.ts';
+import { reportedPlaceIds } from './mismatch.ts';
 import { QuotaError, type PlacesService } from './service.ts';
 import { resolveSearchTerm } from './terms.ts';
 import type { RawPlace } from './types.ts';
@@ -90,8 +92,21 @@ export async function ingestArea(svc: PlacesService, areaId: number, concurrency
     // 2. Clean: operating, rated, inside the search radius; then collapse duplicates across everything found.
     const center = { latitude: area.latitude, longitude: area.longitude };
     const eligible = (p: RawPlace) =>
-      isOperating(p) && p.rating !== null && p.reviewCount > 0 && haversineKm(center, p) <= area.searchRadiusM / 1000;
-    const all = [...found.values()].flat().filter(eligible);
+      isOperating(p) &&
+      p.rating !== null &&
+      p.rating >= svc.config.minRating &&
+      p.reviewCount >= svc.config.minReviews &&
+      haversineKm(center, p) <= area.searchRadiusM / 1000;
+    // Each result must also look like the activity it was found for, so an area with no axe-throwing
+    // venue gets no axe-throwing activity rather than the nearest bar. Places users have reported as
+    // not matching an activity are left out of that activity too.
+    const reported = reportedPlaceIds(db, svc.config.hideAfterReports);
+    const fits = (templateId: string, p: RawPlace) =>
+      looksLikeActivity(templateId, p) && !reported.get(templateId)?.has(p.googlePlaceId);
+    for (const [templateId, places] of found) {
+      found.set(templateId, places.filter((p) => eligible(p) && fits(templateId, p)));
+    }
+    const all = [...found.values()].flat();
     const { unique, canonicalId } = dedupePlaces(all);
     const uniqueById = new Map(unique.map((p) => [p.googlePlaceId, p]));
 

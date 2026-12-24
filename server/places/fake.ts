@@ -43,6 +43,7 @@ export class FakePlacesClient implements PlacesClient {
         longitude: req.longitude + dLng,
         ...facts(id),
         businessStatus: 'OPERATIONAL',
+        types: [],
       });
     }
     // A duplicate listing of the first business, to exercise de-duplication.

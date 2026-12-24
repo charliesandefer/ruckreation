@@ -119,6 +119,9 @@ Stage 2 variables (put them in `.env`; the npm scripts load it automatically):
 | `PLACES_MONTHLY_DETAILS_CAP`  | `900`                   | Hard stop on live business lookups per month (about one per card shown). |
 | `PLACES_DETAILS_RATINGS`      | on                      | `off` skips Google's rating and website in lookups (cheaper tier; cards then show no rating). |
 | `PLACES_DETAIL_PLACES`        | `3`                     | Businesses looked up live on an activity's detail page. |
+| `PLACES_MIN_REVIEWS`          | `3`                     | A Google listing needs at least this many reviews to count as a real business for an activity. |
+| `PLACES_MIN_RATING`           | `3.5`                   | Listings rated below this are left out. |
+| `PLACE_MISMATCH_HIDE_AFTER`   | `2`                     | A business that this many different people mark "doesn't match this activity" is hidden for everyone (the first person's report hides it just for them). |
 | `PLACES_MAX_NEW_AREAS_PER_DAY`| `3`                     | Brand-new cities a user's first visit may trigger per day. |
 | `PLACES_RETENTION_DAYS`       | `30`                    | Delete a business not refreshed in this long (see "Google's terms" below). |
 | `PLACES_SCHEDULER`            | on                      | `off` disables the background refresh job. |
@@ -436,7 +439,8 @@ On when the server has both a mailer (`SMTP_URL`, or the dev console mailer) and
 
 Public content is only a display name, a picture, and public reviews (stars, answer and comment), so moderation is deliberately small.
 - **Users:** a "Report" link beside each public review and each event attendee. Reasons: inappropriate name, inappropriate picture, spam, harassment, other (note up to 500 chars). Duplicate open reports collapse into one; 20 per day per reporter.
-- **You:** `npm run moderation` with `reports [--all]`, `remove-picture <userId>`, `rename <userId> <name>`, `hide-review <userId> <activityId>`, `remove-comment <userId> <activityId>` (deletes a comment, keeps the stars), `suspend <userId>`, `unsuspend <userId>`, `resolve <reportId> [note]`.
+- **You:** `npm run moderation` with `reports [--all]`, `remove-picture <userId>`, `rename <userId> <name>`, `hide-review <userId> <activityId>`, `remove-comment <userId> <activityId>` (deletes a comment, keeps the stars), `suspend <userId>`, `unsuspend <userId>`, `resolve <reportId> [note]`, `flagged-places` (businesses users marked "doesn't match this activity", with a Google Maps link to check each) and `restore-place <activity-slug> <google-place-id>` (undo it).
+- **Wrong businesses.** Google's search always returns something, so each result must also look like its activity (its Google type or name fits; see `server/places/relevance.ts`) and have enough reviews and a decent rating. An activity with nothing that fits is left out of that area instead of being filled with the nearest bar. Users can also tap the three dots next to a business on an activity's page and choose "This doesn't match the activity"; reports are kept per activity and Google place id, so they survive refreshes.
 - A suspended user is signed out everywhere, can't sign in, and disappears from attendee lists, counts and community ratings. Nothing is deleted, so it's reversible.
 - Nobody reviews the queue unless you do. Check it on a schedule.
 

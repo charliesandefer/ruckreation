@@ -11,6 +11,8 @@ export interface RawPlace {
   rating: number | null;
   reviewCount: number;
   businessStatus: string | null;
+  /** Google's place types, e.g. ['restaurant', 'bar']. Empty when the provider sent none. */
+  types: string[];
 }
 
 export interface SearchRequest {

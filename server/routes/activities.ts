@@ -4,6 +4,7 @@ import { activityDetail } from '../social.ts';
 import { completeActivity, listActivities, setReview } from '../activities.ts';
 import type { EventsService } from '../events/service.ts';
 import { areaForLocation } from '../places/areas.ts';
+import { reportPlaceMismatch } from '../places/mismatch.ts';
 import { getProfile } from '../profiles.ts';
 import type { PlacesService } from '../places/service.ts';
 import { requireAuth } from '../sessions.ts';
@@ -53,6 +54,18 @@ export function activityRoutes(svc: PlacesService, events?: EventsService) {
       return;
     }
     res.set('Cache-Control', 'no-store').json(await activityDetail(svc, req.userId!, id, svc.now()));
+  });
+
+  // "This business doesn't match this activity": hides it for the viewer now, for everyone once enough agree.
+  r.post('/:id/places/:placeId/not-a-match', (req, res) => {
+    const id = idOf(req.params.id);
+    const placeId = idOf(req.params.placeId);
+    if (!id || !placeId) {
+      res.status(400).json({ error: 'Bad id' });
+      return;
+    }
+    reportPlaceMismatch(db, req.userId!, id, placeId, svc.now());
+    res.json({ ok: true });
   });
 
   // Saved -> Completed, optionally with a review in the same call.

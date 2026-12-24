@@ -8,8 +8,12 @@
 //   npm run moderation -- suspend <user>          sign out, block sign-in, hide from all public views
 //   npm run moderation -- unsuspend <user>
 //   npm run moderation -- resolve <report> ["what you did"]
+//   npm run moderation -- flagged-places          businesses users marked "doesn't match this activity"
+//   npm run moderation -- restore-place <activity-id-slug> <google-place-id>   forget those reports
 import { resolve } from 'node:path';
 import { openDatabase } from '../server/db.ts';
+import { loadPlacesConfig } from '../server/places/config.ts';
+import { clearPlaceReports, listFlaggedPlaces } from '../server/places/mismatch.ts';
 import {
   hideReview,
   listReports,
@@ -64,11 +68,25 @@ try {
   } else if (cmd === 'unsuspend') {
     unsuspendUser(db, num(args[0], 'a user id'));
     console.log('Unsuspended.');
+  } else if (cmd === 'flagged-places') {
+    const hideAfter = loadPlacesConfig().hideAfterReports;
+    const rows = listFlaggedPlaces(db, hideAfter);
+    if (!rows.length) console.log('No businesses have been flagged.');
+    for (const r of rows) {
+      console.log(
+        `${r.hidden ? '[HIDDEN FOR EVERYONE]' : '[hidden only for reporters]'} "${r.activity}" (${r.templateId}): ${r.reports} report(s)\n` +
+          `    https://www.google.com/maps/search/?api=1&query=Google+Maps&query_place_id=${encodeURIComponent(r.googlePlaceId)}\n` +
+          `    restore: npm run moderation -- restore-place ${r.templateId} ${r.googlePlaceId}`,
+      );
+    }
+  } else if (cmd === 'restore-place') {
+    const n = clearPlaceReports(db, args[0] ?? '', args[1] ?? '');
+    console.log(n ? `Cleared ${n} report(s); the business is back.` : 'No such flagged business.');
   } else if (cmd === 'resolve') {
     resolveReport(db, num(args[0], 'a report id'), args.slice(1).join(' '), new Date());
     console.log('Report resolved.');
   } else {
-    console.log('Usage: npm run moderation -- reports | remove-picture | rename | hide-review | remove-comment | suspend | unsuspend | resolve');
+    console.log('Usage: npm run moderation -- reports | remove-picture | rename | hide-review | remove-comment | suspend | unsuspend | resolve | flagged-places | restore-place');
     process.exit(cmd ? 1 : 0);
   }
 } catch (e) {
