@@ -379,6 +379,8 @@ Set `TICKETMASTER_API_KEY` to also pull ticketed events for five activities (gam
 
 **Email.** Reset links go out by SMTP. Set `SMTP_URL` (an `smtp://` or `smtps://` URL from any provider: SES, Postmark, Mailgun, a Gmail app password), `MAIL_FROM` and `APP_URL`. Without `SMTP_URL`, development prints the email (with the link) to the server console, so you can try the flow locally; production sends nothing and logs an error, while the page still answers normally. No email service is chosen for you, and none is required for anything except resets.
 
+**Without email.** The app runs fine with no SMTP: sign-ups are marked verified straight away and "Forgot password?" sends nothing. When someone is locked out, reset their password as the operator: `npm run accounts -- reset-password them@example.com` prints a new random password (shown once, never stored), signs them out everywhere, and you pass it on privately. On Fly: `fly ssh console --app <app> -C "npm run accounts -- reset-password them@example.com"`. There is no change-password screen yet, so they keep that password. If you never turn email on, the Privacy page has no email-provider line; add it back (in `LegalPages.tsx`) when you do.
+
 **Reset flow.** "Forgot password?" on the login page, then an email with a link to `/reset-password?token=...`. Design points:
 - The answer never reveals whether an email has an account (same response, nothing sent for unknown addresses).
 - The link comes from `APP_URL`, not the request, so a forged Host header can't point it elsewhere.

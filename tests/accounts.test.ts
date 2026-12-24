@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
+import { operatorResetPassword } from '../server/accounts.ts';
 import { FakePlacesClient } from '../server/places/fake.ts';
 import type { Mail, Mailer } from '../server/mailer.ts';
 import { makeApp, onboardedAgent, settle, signedInAgent, uniqueEmail, type MakeAppOptions, type TestContext } from './helpers.ts';
@@ -186,6 +187,29 @@ describe('password reset', () => {
     setup();
     const res = await request(ctx.app).get('/api/health');
     expect(res.headers['referrer-policy']).toBe('no-referrer');
+  });
+});
+
+describe('operator password reset', () => {
+  it('sets a new password, signs the person out, and leaves other accounts alone', async () => {
+    setup();
+    const { agent, email, password } = await account();
+    const other = await account();
+    const temp = await operatorResetPassword(ctx.db, email.toUpperCase(), new Date());
+    expect(temp).toMatch(/^[A-Z2-9]{4}(-[A-Z2-9]{4}){2}$/);
+    expect((await agent.get('/api/auth/me')).status).toBe(401); // the old session is gone
+    expect((await login(email, password)).status).toBe(401);
+    expect((await login(email, temp)).status).toBe(200);
+    expect((await login(other.email, other.password)).status).toBe(200);
+  });
+
+  it('refuses an unknown email, and gives a different password each time', async () => {
+    setup();
+    const { email } = await account();
+    await expect(operatorResetPassword(ctx.db, 'nobody@example.com', new Date())).rejects.toThrow(/No account/);
+    const a = await operatorResetPassword(ctx.db, email, new Date());
+    const b = await operatorResetPassword(ctx.db, email, new Date());
+    expect(a).not.toBe(b);
   });
 });
 

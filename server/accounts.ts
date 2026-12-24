@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DB } from './db.ts';
@@ -152,6 +152,32 @@ export async function resetPassword(db: DB, token: string, newPassword: string, 
       })
       .catch((e) => console.error('[auth] could not send the password-changed notice:', (e as Error).message));
   }
+}
+
+const TEMP_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I/L
+
+/**
+ * Operator tool for when email isn't set up: give an account a new random password and sign it out
+ * everywhere. Returns the password so the operator can pass it to the person; it is not stored.
+ * Throws if there is no such account. (A normal reset link is the self-service route.)
+ */
+export async function operatorResetPassword(db: DB, email: string, now: Date): Promise<string> {
+  const user = db.prepare('SELECT id FROM users WHERE email = ? COLLATE NOCASE').get(email.trim()) as { id: number } | undefined;
+  if (!user) throw new AuthError(`No account with the email ${email.trim()}`, 404);
+  const parts: string[] = [];
+  for (let g = 0; g < 3; g++) {
+    let s = '';
+    for (let i = 0; i < 4; i++) s += TEMP_ALPHABET[randomInt(TEMP_ALPHABET.length)];
+    parts.push(s);
+  }
+  const password = parts.join('-');
+  const hash = await hashPassword(password);
+  transaction(db, () => {
+    db.prepare('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?').run(hash, now.toISOString(), user.id);
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
+    db.prepare('DELETE FROM password_resets WHERE user_id = ? AND used_at IS NULL').run(user.id);
+  });
+  return password;
 }
 
 /**

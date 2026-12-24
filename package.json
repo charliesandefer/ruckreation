@@ -17,6 +17,7 @@
     "backup": "node --env-file-if-exists=.env scripts/backup.ts",
     "moderation": "node --env-file-if-exists=.env scripts/moderation.ts",
     "invites": "node --env-file-if-exists=.env scripts/invites.ts",
+    "accounts": "node --env-file-if-exists=.env scripts/accounts.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",

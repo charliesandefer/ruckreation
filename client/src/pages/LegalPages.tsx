@@ -57,7 +57,6 @@ export function PrivacyPage() {
       <ul>
         <li><strong>Google (Places):</strong> to find businesses we send searches for a city or metro area, and to show a business we ask Google for its details by its place ID. These requests come from our server and don’t include your coordinates, your account details or your address. We keep Google’s place IDs and coordinates only; names, ratings and other details are fetched when shown and not stored.</li>
         <li><strong>Event listings:</strong> if turned on, we ask Ticketmaster for events around a city, with the same limits. We also read public calendar feeds published by venues.</li>
-        <li><strong>Email delivery provider:</strong> receives your email address and the text of messages we send you (confirmation and password reset).</li>
         <li><strong>Hosting provider:</strong> stores and serves the app and its database.</li>
       </ul>
       <p>We don’t sell your data, show ads, or use advertising or analytics trackers.</p>

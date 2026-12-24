@@ -11,7 +11,7 @@ disk**, and put it behind **HTTPS**.
 | A host that runs a container or Node 24, with a persistent volume | The database and profile pictures live on disk. Without a volume, every deploy erases your users. |
 | HTTPS in front (most hosts do this for you) | Sign-in cookies are `Secure` in production, and phones only share location over HTTPS. |
 | A domain name | For `APP_URL` and the links in emails. |
-| An SMTP account | Password reset and email confirmation. Any provider works. |
+| An SMTP account (optional) | Password reset links and email confirmation. Without it the app works, and you reset locked-out users with `npm run accounts -- reset-password <email>`. If you add email later, put the "email delivery provider" line back in the Privacy Policy. |
 | A Google Cloud project with Places API (New) | The business data. |
 
 Suitable hosts: anything with volumes, such as Fly.io, Railway, Render (paid disk), or a small VPS. Hosts
