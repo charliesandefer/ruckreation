@@ -11,7 +11,7 @@
   --danger: #b3261e;
   --ok: #2e7d4f;
   --radius: 14px;
-  --tabbar-h: 64px;
+  --tabbar-h: 70px;
   --safe-b: env(safe-area-inset-bottom, 0px);
   font-family:
     ui-sans-serif,
@@ -42,8 +42,9 @@ h3 {
   line-height: 1.2;
 }
 h1 {
-  font-size: 1.6rem;
-  letter-spacing: -0.01em;
+  font-size: 1.9rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 h2 {
   font-size: 1.1rem;
@@ -546,6 +547,8 @@ input[aria-invalid='true'] {
   align-items: center;
   justify-content: center;
   gap: 2px;
+  margin: 6px 6px;
+  border-radius: 16px;
   font-size: 0.75rem;
   font-weight: 600;
   color: var(--muted);
@@ -553,6 +556,7 @@ input[aria-invalid='true'] {
 }
 .tab.active {
   color: var(--brand);
+  background: var(--brand-soft);
 }
 
 .empty {
@@ -612,20 +616,38 @@ input[aria-invalid='true'] {
 .discover .remaining {
   font-size: 0.85rem;
 }
-.card {
+/* Daylight: the photo fills the card, the words sit over it, the buttons sit below. */
+.discover-head {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.area-chip {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 20px;
+  color: #33443a;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 7px 13px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.card {
+  position: relative;
+  height: clamp(440px, calc(100dvh - 330px), 620px);
+  border-radius: 30px;
   overflow: hidden;
-  box-shadow: 0 6px 24px rgb(31 77 58 / 0.1);
+  background: var(--brand-soft);
+  color: #fff;
+  box-shadow: 0 18px 34px -18px rgb(20 33 26 / 0.45);
   touch-action: pan-y;
   user-select: none;
   transition: transform 0.2s ease;
 }
 .card-photo {
-  position: relative;
-  aspect-ratio: 4 / 3;
-  background: var(--brand-soft);
+  position: absolute;
+  inset: 0;
 }
 .card-photo img {
   width: 100%;
@@ -654,7 +676,7 @@ input[aria-invalid='true'] {
   padding: 2px 12px;
   border: 3px solid;
   border-radius: 8px;
-  background: rgb(255 255 255 / 0.85);
+  background: rgb(255 255 255 / 0.9);
 }
 .stamp-like {
   right: 16px;
@@ -666,77 +688,113 @@ input[aria-invalid='true'] {
   color: var(--danger);
   transform: rotate(-10deg);
 }
+/* The gradient belongs to the text block, so it is dark enough behind however much text there is. */
 .card-body {
-  padding: 16px 18px 6px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 96px 22px 22px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  background: linear-gradient(to top, rgb(12 24 17 / 0.94) 55%, rgb(12 24 17 / 0));
 }
 .card-body h2 {
-  font-size: 1.3rem;
+  font-size: 1.9rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.06;
+  color: #fff;
 }
 .facts {
   display: flex;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
 }
 .fact {
-  background: var(--brand-soft);
-  color: var(--brand);
-  font-weight: 650;
-  font-size: 0.85rem;
-  padding: 4px 10px;
+  background: rgb(255 255 255 / 0.3);
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.82rem;
+  padding: 5px 11px;
   border-radius: 999px;
 }
+.fact:first-child {
+  background: #fff;
+  color: var(--brand);
+}
 .card-desc {
+  font-size: 0.92rem;
   line-height: 1.5;
+  color: #e6eee9;
 }
 .card-cats {
-  color: var(--muted);
-  font-size: 0.8rem;
+  color: #c3d2c9;
+  font-size: 0.78rem;
+}
+.card-body .attribution {
+  color: #c3d2c9;
+  margin: 0;
+}
+.card-body .card-details {
+  color: #fff;
+  text-decoration: underline;
+  margin-top: 0;
+}
+.card-body .attend-bar {
+  background: rgb(255 255 255 / 0.2);
+  color: #fff;
+  margin: 0;
+}
+.card-body .attend-bar small {
+  color: #dbe6df;
 }
 .card-actions {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  padding: 12px 18px 18px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 26px;
 }
 .act {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  min-height: 62px;
-  padding: 8px 0;
-  border-radius: 14px;
-  border: 1px solid var(--line);
-  background: var(--surface);
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
   cursor: pointer;
-  font-size: 1.5rem;
-  line-height: 1.1;
+}
+.act-circle {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 8px 22px rgb(31 77 58 / 0.22);
+  display: grid;
+  place-items: center;
+}
+.act-like .act-circle {
+  width: 68px;
+  height: 68px;
+  background: var(--brand);
+  color: #fff;
 }
 .act small {
   font-size: 0.75rem;
-  font-weight: 650;
-  color: var(--muted);
+  font-weight: 600;
+  color: #4a5a51;
 }
 .act:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.act-pass {
-  color: var(--danger);
+.act-pass .act-circle {
+  color: #b23a24;
 }
-.act-done {
+.act-done .act-circle {
   color: var(--brand);
-}
-.act-like {
-  background: var(--brand);
-  border-color: var(--brand);
-  color: #fff;
-}
-.act-like small {
-  color: rgb(255 255 255 / 0.85);
 }
 .empty-art.spin svg {
   animation: spin 3s linear infinite;

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'rea
 import { Link } from 'react-router';
 import type { FeedAction, FeedCard, FeedState } from '../../../shared/constants.ts';
 import { api } from '../api.ts';
-import { CompassIcon } from '../components/icons.tsx';
+import { CheckIcon, CompassIcon, HeartIcon, XIcon } from '../components/icons.tsx';
 import { RatePrompt } from '../components/RatePrompt.tsx';
 
 const SWIPE_PX = 110;
@@ -47,9 +47,9 @@ export function DiscoverPage() {
 
   return (
     <div className="page discover">
-      <header className="page-head">
+      <header className="page-head discover-head">
         <h1>Discover</h1>
-        {feed && 'area' in feed && feed.area && <p className="muted">Near {feed.area}</p>}
+        {feed && 'area' in feed && feed.area && <p className="area-chip">Near {feed.area}</p>}
       </header>
 
       {error && (
@@ -145,6 +145,7 @@ function ActivityCard({ card, busy, onAct }: { card: FeedCard; busy: boolean; on
   const intent = dx > SWIPE_PX / 2 ? 'like' : dx < -SWIPE_PX / 2 ? 'pass' : null;
 
   return (
+    <>
     <article
       className={`card ${intent ? `intent-${intent}` : ''}`}
       style={{ transform: dx ? `translateX(${dx}px) rotate(${dx / 30}deg)` : undefined, transition: dx ? 'none' : undefined }}
@@ -192,20 +193,27 @@ function ActivityCard({ card, busy, onAct }: { card: FeedCard; busy: boolean; on
           Details and ratings
         </Link>
       </div>
+    </article>
       <div className="card-actions">
         <button type="button" className="act act-pass" onClick={() => onAct('pass')} disabled={busy} aria-label="Pass">
-          <span aria-hidden="true">✕</span>
+          <span className="act-circle" aria-hidden="true">
+            <XIcon />
+          </span>
           <small>Pass</small>
         </button>
         <button type="button" className="act act-done" onClick={() => onAct('done')} disabled={busy} aria-label="Already done this">
-          <span aria-hidden="true">✓</span>
+          <span className="act-circle" aria-hidden="true">
+            <CheckIcon />
+          </span>
           <small>Done it</small>
         </button>
         <button type="button" className="act act-like" onClick={() => onAct('like')} disabled={busy} aria-label="Like">
-          <span aria-hidden="true">♥</span>
+          <span className="act-circle" aria-hidden="true">
+            <HeartIcon />
+          </span>
           <small>Like</small>
         </button>
       </div>
-    </article>
+    </>
   );
 }
