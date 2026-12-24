@@ -214,6 +214,28 @@ test.describe('Discover feed', () => {
     expect(after.remaining).toBe(before.remaining - 2);
   });
 
+  test('a finger swipe (touch events) likes and passes', async ({ page }) => {
+    await onboardViaApi(page);
+    await expect(cardTitle(page)).toBeVisible({ timeout: 30_000 });
+    const before = await page.request.get('/api/feed').then((r) => r.json());
+    const cdp = await page.context().newCDPSession(page);
+
+    for (const dx of [170, -170]) {
+      const title = (await cardTitle(page).textContent())!;
+      const box = (await page.locator('.card-body').boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + 20;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      for (let i = 1; i <= 8; i++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + (dx * i) / 8, y: y + i }] });
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect(cardTitle(page)).not.toHaveText(title);
+    }
+    const after = await page.request.get('/api/feed').then((r) => r.json());
+    expect(after.remaining).toBe(before.remaining - 2);
+  });
+
   test('the last card leads to a friendly empty state', async ({ page }) => {
     await onboardViaApi(page);
     await expect(cardTitle(page)).toBeVisible({ timeout: 30_000 });

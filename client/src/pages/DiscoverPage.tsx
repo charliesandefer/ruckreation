@@ -123,10 +123,11 @@ const PRICE = ['', '$', '$$', '$$$', '$$$$'];
 function ActivityCard({ card, busy, onAct }: { card: FeedCard; busy: boolean; onAct: (a: FeedAction) => void }) {
   const [photoOk, setPhotoOk] = useState(true);
   const [dx, setDx] = useState(0);
+  const [leaving, setLeaving] = useState<'like' | 'pass' | null>(null);
   const start = useRef<number | null>(null);
 
   const down = (e: PointerEvent) => {
-    if ((e.target as HTMLElement).closest('button, a')) return;
+    if (leaving || (e.target as HTMLElement).closest('button, a')) return;
     start.current = e.clientX;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   };
@@ -138,17 +139,24 @@ function ActivityCard({ card, busy, onAct }: { card: FeedCard; busy: boolean; on
     const moved = dx;
     start.current = null;
     setDx(0);
-    if (moved > SWIPE_PX) onAct('like');
-    else if (moved < -SWIPE_PX) onAct('pass');
+    const dir = moved > SWIPE_PX ? 'like' : moved < -SWIPE_PX ? 'pass' : null;
+    if (!dir || busy) return;
+    // Fly the card off the screen first, then record the answer.
+    setLeaving(dir);
+    setTimeout(() => onAct(dir), 180);
   };
 
-  const intent = dx > SWIPE_PX / 2 ? 'like' : dx < -SWIPE_PX / 2 ? 'pass' : null;
+  const intent = leaving ?? (dx > SWIPE_PX / 2 ? 'like' : dx < -SWIPE_PX / 2 ? 'pass' : null);
 
   return (
     <>
     <article
       className={`card ${intent ? `intent-${intent}` : ''}`}
-      style={{ transform: dx ? `translateX(${dx}px) rotate(${dx / 30}deg)` : undefined, transition: dx ? 'none' : undefined }}
+      style={
+        leaving
+          ? { transform: `translateX(${leaving === 'like' ? 130 : -130}%) rotate(${leaving === 'like' ? 18 : -18}deg)`, transition: 'transform 0.18s ease-in' }
+          : { transform: dx ? `translateX(${dx}px) rotate(${dx / 30}deg)` : undefined, transition: dx ? 'none' : undefined }
+      }
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
