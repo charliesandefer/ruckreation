@@ -286,6 +286,65 @@ test.describe('Discover feed', () => {
   });
 });
 
+test.describe('Social feed and cities', () => {
+  test('a comment shows up in the Social tab; Activities are kept apart by city and switch with the chips', async ({ page }) => {
+    // Onboard in Austin (via the API, like the Discover tests).
+    await signUp(page, email());
+    const cats = await page.request.get('/api/categories').then((r) => r.json());
+    await page.request.put('/api/profile/location', { data: { mode: 'city', city: 'Austin', state: 'TX' } });
+    await page.request.patch('/api/profile', { data: { hasChildren: false, activityLevel: 'moderate', budgetLevel: 2 } });
+    await page.request.put('/api/profile/preferences', { data: { ratings: Object.fromEntries(cats.map((c: { slug: string }, i: number) => [c.slug, 2 + (i % 3)])) } });
+    await page.request.post('/api/profile/onboarding/complete');
+    await page.goto('/discover');
+    const title = page.locator('.card h2');
+    await expect(title).toBeVisible({ timeout: 30_000 });
+
+    // Do one thing in Austin, with a rating and a comment.
+    const austinActivity = (await title.textContent())!;
+    await page.getByRole('button', { name: 'Already done this' }).click();
+    const prompt = page.getByRole('dialog');
+    await prompt.getByRole('radio', { name: '5 stars' }).click();
+    await prompt.getByLabel(/Add a comment/).fill('Went at sunset, would go again.');
+    await prompt.getByRole('button', { name: 'Save' }).click();
+    await expect(prompt).toBeHidden();
+
+    // It appears in the Social feed with the city, stars and comment.
+    await page.getByRole('link', { name: 'Social' }).click();
+    // Other tests' users share this database, so pick out this test's own post by its comment.
+    const post = page.getByRole('article', { name: new RegExp(escape(austinActivity)) }).filter({ hasText: 'Went at sunset, would go again.' });
+    await expect(post).toBeVisible();
+    await expect(post.getByText('(you)')).toBeVisible();
+    await expect(post.getByText('Austin, TX')).toBeVisible();
+    await expect(post.getByRole('img', { name: '5 out of 5 stars' })).toBeVisible();
+    await expect(post.getByText('Went at sunset, would go again.')).toBeVisible();
+    await page.getByRole('tab', { name: /only$/ }).click(); // "Austin only"
+    await expect(post).toBeVisible();
+
+    // Move to Dallas: Activities now shows Dallas (empty), and Austin is one tap away.
+    expect((await page.request.put('/api/profile/location', { data: { mode: 'city', city: 'Dallas', state: 'TX' } })).ok()).toBe(true);
+    await page.goto('/discover');
+    await expect(title).toBeVisible({ timeout: 30_000 });
+    const dallasActivity = (await title.textContent())!;
+    await page.getByRole('button', { name: 'Like', exact: true }).click();
+
+    await page.getByRole('link', { name: 'Activities' }).click();
+    await expect(page.getByText('In Dallas, TX')).toBeVisible();
+    await expect(page.getByRole('tab', { name: /Dallas, TX/ })).toHaveAttribute('aria-selected', 'true');
+    // The same activity can exist in both cities, so tell them apart by the counts, not the names.
+    await expect(page.getByRole('tab', { name: /^Saved \(1\)/ })).toBeVisible();
+    await expect(page.getByRole('article', { name: dallasActivity })).toBeVisible();
+    await page.getByRole('tab', { name: /^Completed \(0\)/ }).click();
+    await expect(page.getByRole('article')).toHaveCount(0); // Austin's completed activity is not mixed in
+
+    await page.getByRole('tab', { name: /Austin, TX/ }).click();
+    await expect(page.getByText('In Austin, TX (not where you are now)')).toBeVisible();
+    await expect(page.getByRole('tab', { name: /^Saved \(0\)/ })).toBeVisible(); // Dallas's saved one is not here
+    await page.getByRole('tab', { name: /^Completed \(1\)/ }).click();
+    const done = page.getByRole('article', { name: austinActivity });
+    await expect(done.getByText('Went at sunset, would go again.')).toBeVisible();
+  });
+});
+
 test.describe('Social: public ratings and event attendance', () => {
   const PASSWORD = 'trail-mix-42';
 

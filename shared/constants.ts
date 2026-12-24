@@ -138,7 +138,17 @@ export interface ActivityEvent {
   attending: boolean;
 }
 
+/** A city (area) an activity belongs to. `key` is stable, e.g. 'austin-tx'. */
+export interface CityRef {
+  key: string;
+  name: string;
+  state: string;
+}
+
+export const MAX_COMMENT_LENGTH = 500;
+
 export interface ActivityItem {
+  city: CityRef;
   activityId: number;
   name: string;
   blurb: string | null;
@@ -153,12 +163,24 @@ export interface ActivityItem {
   wouldRepeat: boolean | null;
   /** Whether other users can see this review. Defaults to true. */
   reviewPublic: boolean;
+  /** Completed activities only. */
+  comment: string | null;
   events: ActivityEvent[];
+}
+
+/** A city the viewer has activities in, or is in now (even with none yet). */
+export interface ActivityCity extends CityRef {
+  saved: number;
+  completed: number;
+  /** True for the city the viewer's current location belongs to. */
+  current: boolean;
 }
 
 export interface ActivitiesResponse {
   saved: ActivityItem[];
   completed: ActivityItem[];
+  /** Current city first, then the rest by name. */
+  cities: ActivityCity[];
 }
 
 // --- Social (Stage 4) ---------------------------------------------------------------------
@@ -182,11 +204,13 @@ export interface PublicReview {
   user: PublicUser;
   rating: number | null;
   wouldRepeat: boolean | null;
+  comment: string | null;
   reviewedAt: string | null;
 }
 
 export interface ActivityDetail {
   activityId: number;
+  city: CityRef;
   name: string;
   blurb: string | null;
   categories: string[];
@@ -196,9 +220,33 @@ export interface ActivityDetail {
   community: CommunityRating;
   reviews: PublicReview[];
   /** The viewer's own relationship to the activity, or null if they haven't saved it. */
-  mine: { completed: boolean; rating: number | null; wouldRepeat: boolean | null; public: boolean } | null;
+  mine: { completed: boolean; rating: number | null; wouldRepeat: boolean | null; comment: string | null; public: boolean } | null;
   places: ActivityPlace[];
   events: ActivityEvent[];
+}
+
+/** One entry in the Social tab: somebody's public review of an activity they did. */
+export interface SocialPost {
+  user: PublicUser;
+  /** True for the viewer's own posts. */
+  mine: boolean;
+  activityId: number;
+  activityName: string;
+  photoUrl: string;
+  city: CityRef;
+  rating: number | null;
+  wouldRepeat: boolean | null;
+  comment: string | null;
+  /** When the review was posted or last edited. */
+  at: string;
+}
+
+export interface SocialFeedResponse {
+  posts: SocialPost[];
+  /** Pass back as ?before= for the next page; null at the end. */
+  nextCursor: string | null;
+  /** The viewer's current city, for the "My city" filter; null with no location. */
+  currentCity: CityRef | null;
 }
 
 export interface EventView extends ActivityEvent {

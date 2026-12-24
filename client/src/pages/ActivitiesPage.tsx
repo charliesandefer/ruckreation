@@ -4,6 +4,7 @@ import type { ActivitiesResponse, ActivityItem } from '../../../shared/constants
 import { api } from '../api.ts';
 import { ListIcon } from '../components/icons.tsx';
 import { RatePrompt } from '../components/RatePrompt.tsx';
+import { Stars } from '../components/Stars.tsx';
 
 type Tab = 'saved' | 'completed';
 const PRICE = ['', '$', '$$', '$$$', '$$$$'];
@@ -18,6 +19,8 @@ export function ActivitiesPage() {
   const [error, setError] = useState<string | null>(null);
   const [rating, setRating] = useState<{ item: ActivityItem; completing: boolean } | null>(null);
   const saved = useRef(false);
+  // Which city's activities are showing. null = the viewer's current city.
+  const [cityKey, setCityKey] = useState<string | null>(null);
 
   const load = useCallback(() => {
     api
@@ -27,7 +30,12 @@ export function ActivitiesPage() {
   }, []);
   useEffect(load, [load]);
 
-  const items = data?.[tab] ?? [];
+  // Everything below is limited to one city, so activities from other places never mix in.
+  const cities = data?.cities ?? [];
+  const city = cities.find((c) => c.key === cityKey) ?? cities.find((c) => c.current) ?? cities[0] ?? null;
+  const inCity = (list: ActivityItem[] | undefined) => (list ?? []).filter((i) => !city || i.city.key === city.key);
+  const lists = { saved: inCity(data?.saved), completed: inCity(data?.completed) };
+  const items = lists[tab];
   const openPrompt = (item: ActivityItem, completing: boolean) => {
     saved.current = false;
     setRating({ item, completing });
@@ -37,13 +45,32 @@ export function ActivitiesPage() {
     <div className="page activities">
       <header className="page-head">
         <h1>Activities</h1>
+        {city && <p className="muted">In {city.name}, {city.state}{city.current ? '' : ' (not where you are now)'}</p>}
       </header>
+
+      {cities.length > 1 && (
+        <div className="city-switch" role="tablist" aria-label="Cities">
+          {cities.map((c) => (
+            <button
+              key={c.key}
+              type="button"
+              role="tab"
+              aria-selected={city?.key === c.key}
+              className={`city-chip ${city?.key === c.key ? 'on' : ''}`}
+              onClick={() => setCityKey(c.key)}
+            >
+              {c.name}, {c.state}
+              {c.current && <span className="city-here"> · here</span>}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="segmented" role="tablist" aria-label="Activity lists">
         {(['saved', 'completed'] as const).map((t) => (
           <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
             {t === 'saved' ? 'Saved' : 'Completed'}
-            {data ? ` (${data[t].length})` : ''}
+            {data ? ` (${lists[t].length})` : ''}
           </button>
         ))}
       </div>
@@ -85,6 +112,7 @@ export function ActivitiesPage() {
           initialRating={rating.completing ? null : rating.item.rating}
           initialWouldRepeat={rating.completing ? null : rating.item.wouldRepeat}
           initialPublic={rating.completing ? true : rating.item.reviewPublic}
+          initialComment={rating.completing ? null : rating.item.comment}
           onSave={async (review) => {
             const next = rating.completing
               ? await api.completeActivity(rating.item.activityId, review)
@@ -101,15 +129,6 @@ export function ActivitiesPage() {
         />
       )}
     </div>
-  );
-}
-
-function Stars({ value }: { value: number }) {
-  return (
-    <span className="stars-static" role="img" aria-label={`${value} out of 5 stars`}>
-      {'★'.repeat(value)}
-      <span className="dim">{'★'.repeat(5 - value)}</span>
-    </span>
   );
 }
 
@@ -139,7 +158,7 @@ function ActivityRow({ item, onComplete, onRate }: { item: ActivityItem; onCompl
 
       {done ? (
         <div className="review">
-          {item.rating === null && item.wouldRepeat === null ? (
+          {item.rating === null && item.wouldRepeat === null && item.comment === null ? (
             <button type="button" className="btn btn-secondary btn-sm" onClick={onRate}>
               Add rating
             </button>
@@ -147,6 +166,7 @@ function ActivityRow({ item, onComplete, onRate }: { item: ActivityItem; onCompl
             <>
               <div className="review-line">
                 {item.rating !== null ? <Stars value={item.rating} /> : <span className="muted">No star rating</span>}
+                {item.comment && <span className="comment">{item.comment}</span>}
                 <span className="again">
                   {item.wouldRepeat === null ? 'Try again? Not answered' : item.wouldRepeat ? 'Would try again: Yes' : 'Would try again: No'}
                   {' · '}

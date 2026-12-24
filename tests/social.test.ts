@@ -80,7 +80,7 @@ describe('public ratings', () => {
   it('the owner still sees their own private review, and it is marked private', async () => {
     const { users: [b], activity } = await people(1);
     await rate(b, activity, { rating: 2, wouldRepeat: false, public: false });
-    expect((await detail(b, activity)).mine).toEqual({ completed: true, rating: 2, wouldRepeat: false, public: false });
+    expect((await detail(b, activity)).mine).toEqual({ completed: true, rating: 2, wouldRepeat: false, comment: null, public: false });
     const listed = (await b.agent.get('/api/activities').expect(200)).body.completed[0];
     expect(listed).toMatchObject({ rating: 2, reviewPublic: false });
   });

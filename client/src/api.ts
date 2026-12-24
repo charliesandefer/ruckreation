@@ -1,9 +1,11 @@
-import type { ActivitiesResponse, ActivityDetail, CityResult, EventView, FeedAction, FeedState, Me } from '../../shared/constants.ts';
+import type { ActivitiesResponse, ActivityDetail, CityResult, EventView, FeedAction, FeedState, Me, SocialFeedResponse } from '../../shared/constants.ts';
 
 export interface ReviewBody {
   rating?: number;
   wouldRepeat?: boolean;
   public?: boolean;
+  /** Empty text removes the comment. */
+  comment?: string;
 }
 
 export class ApiError extends Error {
@@ -79,6 +81,8 @@ export const api = {
   reviewActivity: (id: number, review: ReviewBody) =>
     request<ActivitiesResponse>('PATCH', '/api/activities/' + id + '/review', review),
   activityDetail: (id: number) => request<ActivityDetail>('GET', '/api/activities/' + id),
+  social: (opts: { scope: 'all' | 'city'; before?: string | null }) =>
+    request<SocialFeedResponse>('GET', `/api/social?scope=${opts.scope}${opts.before ? `&before=${encodeURIComponent(opts.before)}` : ''}`),
   event: (id: number) => request<EventView>('GET', '/api/events/' + id),
   attendEvent: (id: number) => request<EventView>('PUT', '/api/events/' + id + '/attendance'),
   leaveEvent: (id: number) => request<EventView>('DELETE', '/api/events/' + id + '/attendance'),

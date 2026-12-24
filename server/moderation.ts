@@ -73,6 +73,8 @@ export interface ReportRow {
   targetEmail: string;
   targetSuspended: boolean;
   activityId: number | null;
+  /** The comment on the reported review, if there is one, so you can judge the report. */
+  reviewComment: string | null;
   reporterId: number;
   openReportsAboutTarget: number;
 }
@@ -82,6 +84,7 @@ export function listReports(db: DB, opts: { includeResolved?: boolean } = {}): R
     .prepare(
       `SELECT r.id, r.status, r.reason, r.note, r.created_at AS createdAt, r.target_user_id AS targetId, p.display_name AS targetName,
               u.email AS targetEmail, u.suspended_at IS NOT NULL AS targetSuspended, r.activity_id AS activityId, r.reporter_id AS reporterId,
+              (SELECT x.comment FROM user_activity_responses x WHERE x.user_id = r.target_user_id AND x.activity_id = r.activity_id) AS reviewComment,
               (SELECT COUNT(*) FROM reports x WHERE x.target_user_id = r.target_user_id AND x.status = 'open') AS openReportsAboutTarget
        FROM reports r JOIN users u ON u.id = r.target_user_id LEFT JOIN profiles p ON p.user_id = r.target_user_id
        ${opts.includeResolved ? '' : "WHERE r.status = 'open'"} ORDER BY r.created_at, r.id`,
@@ -115,6 +118,12 @@ export function renameUser(db: DB, userId: number, name: string) {
 export function hideReview(db: DB, userId: number, activityId: number) {
   const res = db.prepare('UPDATE user_activity_responses SET review_public = 0 WHERE user_id = ? AND activity_id = ?').run(userId, activityId);
   if (res.changes !== 1) throw new ModerationError('No such review', 404);
+}
+
+/** Delete the comment on someone's review (the stars stay) without telling them. */
+export function removeComment(db: DB, userId: number, activityId: number) {
+  const res = db.prepare('UPDATE user_activity_responses SET comment = NULL WHERE user_id = ? AND activity_id = ? AND comment IS NOT NULL').run(userId, activityId);
+  if (res.changes !== 1) throw new ModerationError('That review has no comment', 404);
 }
 
 /** Signs the person out everywhere, blocks sign-in, and removes them from all public views. Reversible. */

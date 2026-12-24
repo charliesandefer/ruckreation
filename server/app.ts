@@ -18,6 +18,7 @@ import { eventRoutes } from './routes/events.ts';
 import { DEFAULT_CONFIG } from './places/config.ts';
 import { ModerationError } from './moderation.ts';
 import { reportRoutes } from './routes/reports.ts';
+import { socialRoutes } from './routes/social.ts';
 import { AuthError } from './accounts.ts';
 import type { Mailer } from './mailer.ts';
 import type { AuthLimits } from './rateLimit.ts';
@@ -82,6 +83,7 @@ export function createApp({ db, uploadDir, places, events, clientDir, secureCook
   app.use('/api/activities', activityRoutes(svc, events));
   app.use('/api/events', eventRoutes(svc));
   app.use('/api/reports', reportRoutes(db));
+  app.use('/api/social', socialRoutes(svc));
   app.get('/api/categories', (_req, res) => {
     res.json(CATEGORIES);
   });

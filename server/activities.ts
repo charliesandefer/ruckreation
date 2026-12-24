@@ -1,5 +1,5 @@
-import type { ActivitiesResponse, ActivityEvent, ActivityItem, ActivityPlace } from '../shared/constants.ts';
-import { CATEGORIES, activityPhotoUrl } from '../shared/constants.ts';
+import type { ActivitiesResponse, ActivityCity, CityRef, ActivityEvent, ActivityItem, ActivityPlace } from '../shared/constants.ts';
+import { CATEGORIES, MAX_COMMENT_LENGTH, activityPhotoUrl } from '../shared/constants.ts';
 import type { DB } from './db.ts';
 import { FeedError } from './feed.ts';
 import { haversineKm, kmToMiles } from './geo.ts';
@@ -14,6 +14,8 @@ export interface ReviewInput {
   wouldRepeat?: boolean;
   /** Show this review to other users (default true). */
   public?: boolean;
+  /** Short note shown with a public review. Empty text removes it. */
+  comment?: string;
 }
 
 interface ResponseRow {
@@ -28,6 +30,10 @@ interface ResponseRow {
   rating: number | null;
   would_repeat: number | null;
   review_public: number;
+  comment: string | null;
+  area_key: string;
+  area_name: string;
+  area_state: string;
 }
 
 /** A Google Maps link by place id. (The query text is required by the URL format; the id decides.) */
@@ -107,14 +113,20 @@ export function eventsFor(db: DB, activityId: number, now: Date, userId: number)
   }));
 }
 
-/** The Activities tab: Saved (liked, not done) and Completed (done, with the user's review). */
-export function listActivities(db: DB, userId: number, now: Date): ActivitiesResponse {
+/**
+ * The Activities tab: Saved (liked, not done) and Completed (done, with the user's review). Every item
+ * carries its city, and `cities` lists the cities the user has activities in plus their current one, so
+ * the page can switch between them.
+ */
+export function listActivities(db: DB, userId: number, now: Date, currentCity: CityRef | null = null): ActivitiesResponse {
   const rows = db
     .prepare(
       `SELECT r.activity_id, r.template_id, t.name, t.blurb, t.cost_level, r.responded_at, r.completed,
-              r.completed_at, r.rating, r.would_repeat, r.review_public
+              r.completed_at, r.rating, r.would_repeat, r.review_public, r.comment,
+              ar.key AS area_key, ar.name AS area_name, ar.state AS area_state
        FROM user_activity_responses r
        JOIN activities a ON a.id = r.activity_id
+       JOIN areas ar ON ar.id = a.area_id
        JOIN activity_templates t ON t.id = r.template_id
        WHERE r.user_id = ? AND r.response = 'liked'
        ORDER BY COALESCE(r.completed_at, r.responded_at) DESC, r.activity_id`,
@@ -129,9 +141,16 @@ export function listActivities(db: DB, userId: number, now: Date): ActivitiesRes
     cats.set(c.template_id, [...(cats.get(c.template_id) ?? []), c.category_slug]);
   }
 
-  const out: ActivitiesResponse = { saved: [], completed: [] };
+  const out: ActivitiesResponse = { saved: [], completed: [], cities: [] };
+  const cities = new Map<string, ActivityCity>();
+  if (currentCity) cities.set(currentCity.key, { ...currentCity, saved: 0, completed: 0, current: true });
   for (const r of rows) {
+    const city: CityRef = { key: r.area_key, name: r.area_name, state: r.area_state };
+    const entry = cities.get(city.key) ?? { ...city, saved: 0, completed: 0, current: false };
+    entry[r.completed ? 'completed' : 'saved']++;
+    cities.set(city.key, entry);
     const item: ActivityItem = {
+      city,
       activityId: r.activity_id,
       name: r.name,
       blurb: r.blurb,
@@ -143,10 +162,12 @@ export function listActivities(db: DB, userId: number, now: Date): ActivitiesRes
       rating: r.completed ? r.rating : null,
       wouldRepeat: r.completed && r.would_repeat != null ? r.would_repeat === 1 : null,
       reviewPublic: r.review_public === 1,
+      comment: r.completed ? r.comment : null,
       events: eventsFor(db, r.activity_id, now, userId),
     };
     (r.completed ? out.completed : out.saved).push(item);
   }
+  out.cities = [...cities.values()].sort((a, b) => Number(b.current) - Number(a.current) || a.name.localeCompare(b.name) || a.state.localeCompare(b.state));
   return out;
 }
 
@@ -158,7 +179,7 @@ function getOwnResponse(db: DB, userId: number, activityId: number) {
 
 function applyReview(db: DB, userId: number, activityId: number, review: ReviewInput, now: Date) {
   const sets: string[] = [];
-  const args: (string | number)[] = [];
+  const args: (string | number | null)[] = [];
   if (review.public !== undefined) {
     sets.push('review_public = ?');
     args.push(review.public ? 1 : 0);
@@ -170,6 +191,12 @@ function applyReview(db: DB, userId: number, activityId: number, review: ReviewI
   if (review.wouldRepeat !== undefined) {
     sets.push('would_repeat = ?');
     args.push(review.wouldRepeat ? 1 : 0);
+  }
+  if (review.comment !== undefined) {
+    const text = review.comment.trim();
+    if (text.length > MAX_COMMENT_LENGTH) throw new FeedError(`Keep your comment under ${MAX_COMMENT_LENGTH} characters`);
+    sets.push('comment = ?');
+    args.push(text || null);
   }
   if (!sets.length) return;
   sets.push('reviewed_at = ?');
@@ -204,6 +231,6 @@ export function setReview(db: DB, userId: number, activityId: number, review: Re
   const row = getOwnResponse(db, userId, activityId);
   if (!row) throw new FeedError('No such activity', 404);
   if (!row.completed) throw new FeedError('Mark this activity complete before reviewing it', 409);
-  if (review.rating === undefined && review.wouldRepeat === undefined && review.public === undefined) throw new FeedError('Nothing to update');
+  if (review.rating === undefined && review.wouldRepeat === undefined && review.public === undefined && review.comment === undefined) throw new FeedError('Nothing to update');
   applyReview(db, userId, activityId, review, now);
 }

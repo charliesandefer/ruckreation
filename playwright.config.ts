@@ -31,6 +31,7 @@ export default defineConfig({
       // Invented demo businesses, so browser tests never call Google.
       PLACES_PROVIDER: 'fake',
       PLACES_SCHEDULER: 'off',
+      PLACES_MAX_NEW_AREAS_PER_DAY: '50', // several specs open different cities; the real default is 3 a day
       AUTH_RATE_LIMIT: 'off', // many sign-ups from one address
       INVITE_ONLY: 'off', // the shared specs sign up freely; invites are covered by tests/invites.test.ts
 

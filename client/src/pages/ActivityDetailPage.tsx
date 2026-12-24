@@ -3,19 +3,11 @@ import { Link, useNavigate, useParams } from 'react-router';
 import type { ActivityDetail } from '../../../shared/constants.ts';
 import { api } from '../api.ts';
 import { ReportButton } from '../components/ReportButton.tsx';
+import { Stars } from '../components/Stars.tsx';
 import { UserChip } from '../components/UserChip.tsx';
 
 const PRICE = ['', '$', '$$', '$$$', '$$$$'];
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-
-function Stars({ value }: { value: number }) {
-  return (
-    <span className="stars-static" role="img" aria-label={`${value} out of 5 stars`}>
-      {'★'.repeat(value)}
-      <span className="dim">{'★'.repeat(5 - value)}</span>
-    </span>
-  );
-}
 
 export function ActivityDetailPage() {
   const id = Number(useParams().id);
@@ -66,6 +58,7 @@ export function ActivityDetailPage() {
           )}
           <header className="page-head">
             <h1>{d.name}</h1>
+            <p className="muted small">{d.city.name}, {d.city.state}</p>
             <p className="muted">
               {PRICE[d.priceLevel]} · {d.categories.join(' · ')}
             </p>
@@ -92,6 +85,7 @@ export function ActivityDetailPage() {
                 <strong>Your rating:</strong>{' '}
                 {d.mine.rating !== null ? <Stars value={d.mine.rating} /> : <span className="muted">no stars</span>}
                 {d.mine.wouldRepeat !== null && <span className="muted"> · would try again: {d.mine.wouldRepeat ? 'yes' : 'no'}</span>}
+                {d.mine.comment && <p className="comment">{d.mine.comment}</p>}
                 <label className="rate-public inline">
                   <input type="checkbox" checked={d.mine.public} disabled={busy} onChange={(e) => setVisibility(e.target.checked)} />
                   <span>Visible to other users</span>
@@ -112,6 +106,7 @@ export function ActivityDetailPage() {
                       {r.rating !== null && <Stars value={r.rating} />}
                       {r.wouldRepeat !== null && <span className="muted small">{r.wouldRepeat ? 'Would try again' : 'Wouldn’t try again'}</span>}
                     </span>
+                    {r.comment && <p className="comment">{r.comment}</p>}
                   </li>
                 ))}
               </ul>

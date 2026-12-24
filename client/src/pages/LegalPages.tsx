@@ -41,14 +41,14 @@ export function PrivacyPage() {
         <li><strong>Profile:</strong> the display name you choose and, optionally, a profile picture.</li>
         <li><strong>Location:</strong> the coordinates your device shares if you allow it, or the city you type. We use it to find places near you.</li>
         <li><strong>Preferences:</strong> whether you have children and their age ranges, your activity level, budget, and your 0–5 ratings of interest categories.</li>
-        <li><strong>Activity:</strong> what you like, pass on, or mark as done; your star ratings and “would try again” answers; whether each rating is private; and which events you say you’re going to.</li>
+        <li><strong>Activity:</strong> what you like, pass on, or mark as done; your star ratings, “would try again” answers and optional comments; whether each rating is private; and which events you say you’re going to.</li>
         <li><strong>Technical:</strong> a sign-in cookie, and your network address, which we hold briefly in memory to slow down guessing of passwords. Our hosting provider may keep ordinary server logs.</li>
       </ul>
 
       <h2>What other people can see</h2>
       <p>
-        Other signed-in users can see your <strong>display name and profile picture</strong> next to any <strong>rating you leave public</strong> and
-        any <strong>event you say you’re going to</strong>. Ratings are public by default; you can make each one private from the rating
+        Other signed-in users can see your <strong>display name and profile picture</strong> next to any <strong>rating you leave public</strong>, with <strong>the comment you wrote on it</strong> and <strong>the city the activity is in</strong>, on that activity’s page and in the Social feed. Others can also see any
+        <strong>event you say you’re going to</strong>. Ratings and comments are public by default; you can make each one private from the rating
         window or the activity page. Nobody else can see your email, location, household details, budget, interests, likes, passes or
         history. We never publish this information on the open internet, but anyone with an account can see the public items above.
       </p>
@@ -74,7 +74,7 @@ export function PrivacyPage() {
 
       <h2>Reporting and moderation</h2>
       <p>
-        You can report another user’s name, picture or rating. Reports are read by us, and the person reported is not told who reported them. We may
+        You can report another user’s name, picture, rating or comment. Reports are read by us, and the person reported is not told who reported them. We may
         remove content or suspend accounts that break the Terms.
       </p>
 
@@ -100,9 +100,9 @@ export function TermsPage() {
 
       <h2>What you share</h2>
       <p>
-        Your display name, picture, public ratings and event “going” responses are shown to other users. You keep ownership of them and give us a
-        limited licence to display them in the service for as long as they are public and your account exists. You can make a rating private or delete
-        your account at any time.
+        Your display name, picture, public ratings and comments, and event “going” responses are shown to other users. You keep ownership of them and give us a
+        limited licence to display them in the service for as long as they are public and your account exists. You can make a rating private, edit or remove a comment, or delete
+        your account at any time. Don’t put personal details such as phone numbers or addresses in comments.
       </p>
 
       <h2>Acceptable use</h2>

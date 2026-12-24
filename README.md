@@ -358,8 +358,13 @@ Set `TICKETMASTER_API_KEY` to also pull ticketed events for five activities (gam
 
 **Discover bar.** A card shows "N people planning to attend" when one of its activity's upcoming events has attendees; with several, the one with the most people. Nothing is rendered for zero.
 
+**Comments and the Social tab.** A review can carry a short comment (up to 500 characters, in the rating prompt). It follows the stars' rules exactly: shown only when the activity is completed and the review is public, on the activity page and in the **Social** tab. The Social tab (`GET /api/social?scope=all|city&before=<cursor>`) is a scrolling feed of public reviews, newest first, 20 a page, each with the person's name and picture, the activity, its **city**, the stars, "would try again" and the comment. "Everywhere" or "<your city> only" filters it. Your own posts appear in it, marked "(you)". A review with nothing in it (no stars, answer or comment) is not shown. Paging uses a (time, user, activity) cursor so new posts can't cause repeats or gaps. Suspended people vanish from it. Each post has a Report button.
+
+**Cities on the Activities tab.** Every activity belongs to a city (its area). The tab now shows one city at a time: your current city by default, with a chip row to switch to any other city you've saved or completed something in (chips appear once there are two or more). Nothing from another city is mixed into the lists or the Saved/Completed counts. "Current" follows your location, so after you move, the new city leads and the old one stays one tap away.
+
 ### Decisions the brief didn't cover
 
+- **Existing reviews appear in the Social tab.** Reviews are public by default, so every public review made before this feature now shows up in the feed, with any comment. Nobody could have written a comment before. If that is a problem, make existing reviews private first.
 - **Existing reviews became public.** Anything rated during Stage 3 testing defaults to public, because "public by default" applies to all reviews. There is no real user data yet; if there were, I'd have asked first.
 - **Ratings are per activity in an area, not per catalog template.** "Sunset kayak paddle" in Austin and in Denver are separate activities with separate community ratings, since they rest on different businesses.
 - **No minimum count.** One public rating is shown as "(1 rating)". With a small user base that makes a single person's rating identifiable by name; a threshold (say, 3 before showing an average) is a one-line change if you'd rather.
@@ -371,6 +376,7 @@ Set `TICKETMASTER_API_KEY` to also pull ticketed events for five activities (gam
 ### Nearly free, not built (say the word)
 
 - Per-person profile pages: needs a page per user and a decision about what's on it.
+- Likes or replies on Social posts, and following people: the feed is read-only today.
 - A minimum number of ratings before the community average appears (see above).
 - An "interested" state (the column exists).
 - Letting attendance be hidden per event: one more column and checkbox.
@@ -428,9 +434,9 @@ On when the server has both a mailer (`SMTP_URL`, or the dev console mailer) and
 
 ## Reports and moderation
 
-Public content is only a display name, a picture and public reviews, so moderation is deliberately small.
+Public content is only a display name, a picture, and public reviews (stars, answer and comment), so moderation is deliberately small.
 - **Users:** a "Report" link beside each public review and each event attendee. Reasons: inappropriate name, inappropriate picture, spam, harassment, other (note up to 500 chars). Duplicate open reports collapse into one; 20 per day per reporter.
-- **You:** `npm run moderation` with `reports [--all]`, `remove-picture <userId>`, `rename <userId> <name>`, `hide-review <userId> <activityId>`, `suspend <userId>`, `unsuspend <userId>`, `resolve <reportId> [note]`.
+- **You:** `npm run moderation` with `reports [--all]`, `remove-picture <userId>`, `rename <userId> <name>`, `hide-review <userId> <activityId>`, `remove-comment <userId> <activityId>` (deletes a comment, keeps the stars), `suspend <userId>`, `unsuspend <userId>`, `resolve <reportId> [note]`.
 - A suspended user is signed out everywhere, can't sign in, and disappears from attendee lists, counts and community ratings. Nothing is deleted, so it's reversible.
 - Nobody reviews the queue unless you do. Check it on a schedule.
 

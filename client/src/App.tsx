@@ -12,7 +12,8 @@ import { PhotoCreditsPage, PrivacyPage, TermsPage } from './pages/LegalPages.tsx
 import { VerifyEmailPage, VerifyGate } from './pages/VerifyPages.tsx';
 import { ForgotPasswordPage, ResetPasswordPage } from './pages/PasswordPages.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
-import { CompassIcon, ListIcon, UserIcon } from './components/icons.tsx';
+import { SocialPage } from './pages/SocialPage.tsx';
+import { CompassIcon, ListIcon, UserIcon, UsersIcon } from './components/icons.tsx';
 
 export function App() {
   const { me, loading } = useAuth();
@@ -56,6 +57,7 @@ export function App() {
             <Route path="/discover" element={<DiscoverPage />} />
             <Route path="/activities" element={<ActivitiesPage />} />
             <Route path="/activities/:id" element={<ActivityDetailPage />} />
+            <Route path="/social" element={<SocialPage />} />
             <Route path="/events/:id" element={<EventPage />} />
             <Route path="/profile" element={<SettingsPage />} />
           </Route>
@@ -86,6 +88,10 @@ function TabShell() {
         <NavLink to="/activities" className="tab">
           <ListIcon />
           <span>Activities</span>
+        </NavLink>
+        <NavLink to="/social" className="tab">
+          <UsersIcon />
+          <span>Social</span>
         </NavLink>
         <NavLink to="/profile" className="tab">
           <UserIcon />

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { MAX_COMMENT_LENGTH } from '../../../shared/constants.ts';
 import type { ReviewBody } from '../api.ts';
 
 interface Props {
@@ -7,17 +8,19 @@ interface Props {
   initialRating?: number | null;
   initialWouldRepeat?: boolean | null;
   initialPublic?: boolean;
+  initialComment?: string | null;
   /** Throw to show an error and keep the dialog open. */
   onSave: (review: ReviewBody) => Promise<void>;
   onClose: () => void;
 }
 
 /** Stars + "would you try something like this again?", as a modal. Both answers are optional. */
-export function RatePrompt({ name, title = 'Rate this activity', initialRating = null, initialWouldRepeat = null, initialPublic = true, onSave, onClose }: Props) {
+export function RatePrompt({ name, title = 'Rate this activity', initialRating = null, initialWouldRepeat = null, initialPublic = true, initialComment = null, onSave, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const [stars, setStars] = useState<number | null>(initialRating);
   const [again, setAgain] = useState<boolean | null>(initialWouldRepeat);
   const [isPublic, setIsPublic] = useState(initialPublic);
+  const [comment, setComment] = useState(initialComment ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -26,14 +29,16 @@ export function RatePrompt({ name, title = 'Rate this activity', initialRating =
     if (d && !d.open) d.showModal();
   }, []);
 
-  const changed = stars !== initialRating || again !== initialWouldRepeat || isPublic !== initialPublic;
-  const editing = initialRating !== null || initialWouldRepeat !== null;
+  const commentChanged = comment.trim() !== (initialComment ?? '');
+  const changed = stars !== initialRating || again !== initialWouldRepeat || isPublic !== initialPublic || commentChanged;
+  const editing = initialRating !== null || initialWouldRepeat !== null || initialComment !== null;
 
   async function save() {
     const review: ReviewBody = {};
     if (stars !== null && stars !== initialRating) review.rating = stars;
     if (again !== null && again !== initialWouldRepeat) review.wouldRepeat = again;
     if (isPublic !== initialPublic) review.public = isPublic;
+    if (commentChanged) review.comment = comment.trim();
     setBusy(true);
     setError(null);
     try {
@@ -76,11 +81,23 @@ export function RatePrompt({ name, title = 'Rate this activity', initialRating =
         </button>
       </div>
 
+      <label className="rate-comment">
+        <span>Add a comment <small className="muted">(optional)</small></span>
+        <textarea
+          value={comment}
+          maxLength={MAX_COMMENT_LENGTH}
+          rows={3}
+          placeholder="What was it like? Tips for others?"
+          onChange={(e) => setComment(e.target.value)}
+        />
+        <small className="muted">{comment.length}/{MAX_COMMENT_LENGTH}. Shown with your rating when it’s public, so keep it free of personal details.</small>
+      </label>
+
       <label className="rate-public">
         <input type="checkbox" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} />
         <span>
-          Show my rating to other users
-          <small className="muted"> (name and picture only; you can change this any time)</small>
+          Show my rating and comment to other users
+          <small className="muted"> (with your name and picture, and the city; you can change this any time)</small>
         </span>
       </label>
 
@@ -89,7 +106,7 @@ export function RatePrompt({ name, title = 'Rate this activity', initialRating =
         <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
           {editing ? 'Cancel' : 'Skip'}
         </button>
-        <button type="button" className="btn btn-primary" onClick={save} disabled={busy || !changed || (stars === null && again === null && isPublic === initialPublic)}>
+        <button type="button" className="btn btn-primary" onClick={save} disabled={busy || !changed || (stars === null && again === null && !comment.trim() && isPublic === initialPublic)}>
           {busy ? 'Saving…' : 'Save'}
         </button>
       </div>
